@@ -7,6 +7,14 @@ import org.junit.Test
 
 class SourceModelsTest {
     @Test
+    fun defaultOnlineSourceUsesAllInOneAddress() {
+        assertEquals(
+            "https://raw.githubusercontent.com/pdone/lx-music-source/main/allinone/latest.js",
+            DEFAULT_ONLINE_SOURCE_URL,
+        )
+    }
+
+    @Test
     fun statusParsingFallsBackToInitializing() {
         assertEquals(SourceStatus.READY, SourceStatus.fromId("ready"))
         assertEquals(SourceStatus.FAILED, SourceStatus.fromId("failed"))

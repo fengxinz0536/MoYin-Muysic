@@ -117,70 +117,155 @@ class MengYinDspProcessor : BaseAudioProcessor() {
         val frames = bytes / frameBytes
         val output = replaceOutputBuffer(frames * frameBytes)
         output.order(ByteOrder.LITTLE_ENDIAN)
-        val stereo = channelCount == 2
-        val widen = stereo && surroundWidth > 1.001f
+        if (channelCount == 2) {
+            processStereo(inputBuffer, output, frames)
+        } else {
+            processMono(inputBuffer, output, frames)
+        }
+        output.flip()
+        inputBuffer.position(inputBuffer.limit())
+    }
+
+    /** 立体声专用快路径：避免逐样本逐频段判断声道，减少老车机音频线程的分支与装箱开销。 */
+    private fun processStereo(input: ByteBuffer, output: ByteBuffer, frames: Int) {
+        val bands = activeBands
+        val bandCount = activeBandCount
+        val b0 = eqB0
+        val b1 = eqB1
+        val b2 = eqB2
+        val a1 = eqA1
+        val a2 = eqA2
+        val l1 = eqStateL1
+        val l2 = eqStateL2
+        val r1 = eqStateR1
+        val r2 = eqStateR2
+        val preamp = preampGain
+        val hasEq = bandCount > 0
+        val hasBass = bassActive
+        val bb0 = bassB0
+        val bb1 = bassB1
+        val bb2 = bassB2
+        val ba1 = bassA1
+        val ba2 = bassA2
+        val widen = surroundWidth > 1.001f
+        val width = surroundWidth
+        val limiter = limiterEnabled
+        var bsL1 = bassStateL1
+        var bsL2 = bassStateL2
+        var bsR1 = bassStateR1
+        var bsR2 = bassStateR2
+
         for (i in 0 until frames) {
-            var left = inputBuffer.short.toFloat() * (1f / 32768f)
-            var right = if (stereo) inputBuffer.short.toFloat() * (1f / 32768f) else 0f
+            var left = input.short * INV_PCM16
+            var right = input.short * INV_PCM16
 
-            if (preampGain != 1f) {
-                left *= preampGain
-                if (stereo) right *= preampGain
+            if (preamp != 1f) {
+                left *= preamp
+                right *= preamp
             }
 
-            if (activeBandCount > 0) {
-                for (k in 0 until activeBandCount) {
-                    val band = activeBands[k]
-                    val x = left
-                    val y = eqB0[band] * x + eqStateL1[band]
-                    eqStateL1[band] = eqB1[band] * x - eqA1[band] * y + eqStateL2[band]
-                    eqStateL2[band] = eqB2[band] * x - eqA2[band] * y
-                    left = y
-                    if (stereo) {
-                        val xr = right
-                        val yr = eqB0[band] * xr + eqStateR1[band]
-                        eqStateR1[band] = eqB1[band] * xr - eqA1[band] * yr + eqStateR2[band]
-                        eqStateR2[band] = eqB2[band] * xr - eqA2[band] * yr
-                        right = yr
-                    }
-                }
-            }
+            if (hasEq) {
+                for (k in 0 until bandCount) {
+                    val band = bands[k]
+                    val xl = left
+                    val yl = b0[band] * xl + l1[band]
+                    l1[band] = b1[band] * xl - a1[band] * yl + l2[band]
+                    l2[band] = b2[band] * xl - a2[band] * yl
+                    left = yl
 
-            if (bassActive) {
-                val x = left
-                val y = bassB0 * x + bassStateL1
-                bassStateL1 = bassB1 * x - bassA1 * y + bassStateL2
-                bassStateL2 = bassB2 * x - bassA2 * y
-                left = y
-                if (stereo) {
                     val xr = right
-                    val yr = bassB0 * xr + bassStateR1
-                    bassStateR1 = bassB1 * xr - bassA1 * yr + bassStateR2
-                    bassStateR2 = bassB2 * xr - bassA2 * yr
+                    val yr = b0[band] * xr + r1[band]
+                    r1[band] = b1[band] * xr - a1[band] * yr + r2[band]
+                    r2[band] = b2[band] * xr - a2[band] * yr
                     right = yr
                 }
             }
 
+            if (hasBass) {
+                val xl = left
+                val yl = bb0 * xl + bsL1
+                bsL1 = bb1 * xl - ba1 * yl + bsL2
+                bsL2 = bb2 * xl - ba2 * yl
+                left = yl
+
+                val xr = right
+                val yr = bb0 * xr + bsR1
+                bsR1 = bb1 * xr - ba1 * yr + bsR2
+                bsR2 = bb2 * xr - ba2 * yr
+                right = yr
+            }
+
             if (widen) {
                 val mid = (left + right) * 0.5f
-                val side = (left - right) * 0.5f * surroundWidth
+                val side = (left - right) * 0.5f * width
                 left = mid + side
                 right = mid - side
             }
 
-            if (limiterEnabled) {
-                left = limit(left)
-                if (stereo) right = limit(right)
+            if (limiter) {
+                left = limitFast(left)
+                right = limitFast(right)
             } else {
-                left = left.coerceIn(-1f, 1f)
-                if (stereo) right = right.coerceIn(-1f, 1f)
+                if (left > 1f) left = 1f else if (left < -1f) left = -1f
+                if (right > 1f) right = 1f else if (right < -1f) right = -1f
             }
 
-            output.putShort(toPcm16(left))
-            if (stereo) output.putShort(toPcm16(right))
+            output.putShort(toPcm16Fast(left))
+            output.putShort(toPcm16Fast(right))
         }
-        output.flip()
-        inputBuffer.position(inputBuffer.limit())
+
+        bassStateL1 = bsL1
+        bassStateL2 = bsL2
+        bassStateR1 = bsR1
+        bassStateR2 = bsR2
+    }
+
+    private fun processMono(input: ByteBuffer, output: ByteBuffer, frames: Int) {
+        val bands = activeBands
+        val bandCount = activeBandCount
+        val b0 = eqB0
+        val b1 = eqB1
+        val b2 = eqB2
+        val a1 = eqA1
+        val a2 = eqA2
+        val l1 = eqStateL1
+        val l2 = eqStateL2
+        val preamp = preampGain
+        val hasEq = bandCount > 0
+        val hasBass = bassActive
+        val limiter = limiterEnabled
+        var bsL1 = bassStateL1
+        var bsL2 = bassStateL2
+
+        for (i in 0 until frames) {
+            var left = input.short * INV_PCM16
+            if (preamp != 1f) left *= preamp
+            if (hasEq) {
+                for (k in 0 until bandCount) {
+                    val band = bands[k]
+                    val x = left
+                    val y = b0[band] * x + l1[band]
+                    l1[band] = b1[band] * x - a1[band] * y + l2[band]
+                    l2[band] = b2[band] * x - a2[band] * y
+                    left = y
+                }
+            }
+            if (hasBass) {
+                val x = left
+                val y = bassB0 * x + bsL1
+                bsL1 = bassB1 * x - bassA1 * y + bsL2
+                bsL2 = bassB2 * x - bassA2 * y
+                left = y
+            }
+            if (limiter) {
+                left = limitFast(left)
+            } else {
+                if (left > 1f) left = 1f else if (left < -1f) left = -1f
+            }
+            output.putShort(toPcm16Fast(left))
+        }
+        bassStateL1 = bsL1
+        bassStateL2 = bsL2
     }
 
     private fun rebuild(snapshot: DspConfig) {
@@ -263,16 +348,21 @@ class MengYinDspProcessor : BaseAudioProcessor() {
     }
 
     /** 软限幅：0.85 以下原样通过，超出部分用 tanh 平滑压到 1.0，避免增益叠加后硬削波。 */
-    private fun limit(value: Float): Float {
-        val magnitude = abs(value)
+    private fun limitFast(value: Float): Float {
+        val magnitude = if (value < 0f) -value else value
         if (magnitude <= 0.85f) return value
         val compressed = 0.85f + 0.15f * tanh(((magnitude - 0.85f) / 0.15f).toDouble()).toFloat()
         return if (value < 0f) -compressed else compressed
     }
 
-    private fun toPcm16(value: Float): Short {
-        val scaled = kotlin.math.round(value.coerceIn(-1f, 1f) * 32768f).toInt()
-        return scaled.coerceIn(-32768, 32767).toShort()
+    /** 2 的幂缩放可直接按位精确还原 16-bit PCM，避免每样本调用 round() 带来的额外开销。 */
+    private fun toPcm16Fast(value: Float): Short {
+        val scaled = (value * 32768f).toInt()
+        return when {
+            scaled > 32767 -> Short.MAX_VALUE
+            scaled < -32768 -> Short.MIN_VALUE
+            else -> scaled.toShort()
+        }
     }
 
     private fun clearFilterStates() {
@@ -288,5 +378,6 @@ class MengYinDspProcessor : BaseAudioProcessor() {
 
     private companion object {
         const val BAND_COUNT = AudioSettings.EQ_BAND_COUNT
+        const val INV_PCM16 = 1f / 32768f
     }
 }

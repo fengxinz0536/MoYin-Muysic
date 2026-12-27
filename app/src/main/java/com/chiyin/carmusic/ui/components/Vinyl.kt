@@ -1,5 +1,8 @@
 package com.chiyin.carmusic.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -8,11 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +31,8 @@ import kotlinx.coroutines.isActive
 
 /**
  * 纯唱片黑胶视觉（竖屏与横屏统一，不再绘制唱针）。
- * 旋转只发生在 graphicsLayer 上，并限制到约 30fps，降低老车机的每帧绘制压力。
+ * 使用 Compose 帧同步线性动画驱动 graphicsLayer 旋转：暂停时停在当前角度，恢复后从原角度继续，
+ * 不再靠固定 33ms 的定时跳帧模拟旋转，60Hz / 30Hz 车机屏幕都能保持线性顺滑。
  */
 @Composable
 fun VinylRecord(
@@ -42,20 +42,16 @@ fun VinylRecord(
     modifier: Modifier = Modifier,
 ) {
     val colors = MengYinTheme.colors
-    var angle by remember(track?.id) { mutableFloatStateOf(0f) }
+    val rotation = remember(track?.id) { Animatable(0f) }
     LaunchedEffect(isPlaying, track?.id) {
         if (!isPlaying) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        var accumulated = 0f
         while (isActive) {
-            val now = withFrameNanos { it }
-            val dt = (now - last) / 1_000_000_000f
-            last = now
-            accumulated += dt
-            if (accumulated >= 0.033f) {
-                angle = (angle + accumulated * 20f) % 360f
-                accumulated = 0f
-            }
+            val from = rotation.value
+            rotation.animateTo(
+                targetValue = from + 360f,
+                animationSpec = tween(durationMillis = 18_000, easing = LinearEasing),
+            )
+            rotation.snapTo(rotation.value % 360f)
         }
     }
 
@@ -66,7 +62,7 @@ fun VinylRecord(
                 .shadow(10.dp, CircleShape, clip = false)
                 .clip(CircleShape)
                 .background(colors.vinyl)
-                .graphicsLayer { rotationZ = angle },
+                .graphicsLayer { rotationZ = rotation.value % 360f },
             contentAlignment = Alignment.Center,
         ) {
             Canvas(Modifier.fillMaxSize()) {

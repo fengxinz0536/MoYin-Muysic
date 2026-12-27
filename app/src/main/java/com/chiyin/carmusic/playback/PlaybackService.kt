@@ -10,16 +10,19 @@ import android.view.KeyEvent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.chiyin.carmusic.data.ArtworkRepository
 import com.chiyin.carmusic.data.LyricsRepository
+import com.chiyin.carmusic.data.PlaybackStateCodec
 import com.chiyin.carmusic.data.SettingsRepository
 import com.chiyin.carmusic.data.Track
 import com.chiyin.carmusic.util.LrcParser
@@ -31,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +55,8 @@ class PlaybackService : MediaSessionService() {
     private lateinit var settingsRepository: SettingsRepository
     private var sleepTimerJob: Job? = null
     private lateinit var dspProcessor: MengYinDspProcessor
+    private var externalRestoreInFlight = false
+    @Volatile private var restoringExternalPlayback = false
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -62,7 +68,26 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) restoringExternalPlayback = false
             updateOverlayLine()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // 氢桌面插件 / 方向盘在应用未打开时发来 play：此时服务里的 ExoPlayer 还是空队列，
+            // 从持久化现场恢复队列并在原进度继续播放，不需要把界面拉到前台。
+            val active = player
+            if (playWhenReady && active != null && active.mediaItemCount == 0 && !restoringExternalPlayback) {
+                restoreSavedPlaybackAndStart()
+            }
+            updateOverlayLine()
+        }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            // 外部唤醒恢复后如果遇到需要在线解析/老系统软件解码的曲目，交给界面里的完整播放链路兜底。
+            if (restoringExternalPlayback) {
+                ExternalPlaybackRequest.requestPlay()
+                restoringExternalPlayback = false
+            }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -82,6 +107,21 @@ class PlaybackService : MediaSessionService() {
             }
             @Suppress("DEPRECATION")
             val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (SteeringWheelKeyAdapter.captureKey(event.keyCode)) return true
+            } else if (event.action == KeyEvent.ACTION_UP && SteeringWheelKeyAdapter.shouldSwallowRelease(event.keyCode)) {
+                return true
+            }
+            val mappedAction = SteeringWheelKeyAdapter.resolve(event.keyCode)
+            if (mappedAction != null) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    when (mappedAction) {
+                        SteeringKeyAction.PREVIOUS -> performMediaKey(session.player, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                        SteeringKeyAction.NEXT -> performMediaKey(session.player, KeyEvent.KEYCODE_MEDIA_NEXT)
+                    }
+                }
+                return true
+            }
             val handled = isHandledMediaKey(event.keyCode)
             if (!handled) return super.onMediaButtonEvent(session, controllerInfo, intent)
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -109,8 +149,19 @@ class PlaybackService : MediaSessionService() {
         val mediaSourceFactory = DefaultMediaSourceFactory(
             DefaultDataSource.Factory(this, httpDataSourceFactory)
         )
+        // 老车机 / U 盘读取偶有抖动：加大预读缓冲，用更多内存换取连续播放稳定性。
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 75_000,
+                /* bufferForPlaybackMs = */ 2_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 5_000,
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         val exoPlayer = ExoPlayer.Builder(this, MengYinRenderersFactory(this, dsp))
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             // 声明为音乐媒体流并接管音频焦点：导航播报临时占用焦点时 ExoPlayer 自动压低，播报结束后恢复。
             .setAudioAttributes(carAudioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -150,6 +201,11 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             settingsRepository.audioSettings.collect { settings ->
                 dspProcessor.update(DspConfig.from(settings))
+            }
+        }
+        serviceScope.launch {
+            settingsRepository.steeringKeyBindings.collect { (previous, next) ->
+                SteeringWheelKeyAdapter.updateMappings(previous, next)
             }
         }
         serviceScope.launch {
@@ -213,7 +269,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val active = player
-        if (active == null || !active.playWhenReady || active.mediaItemCount == 0) {
+        if (active == null || active.mediaItemCount == 0) {
             stopSelf()
         }
     }
@@ -238,6 +294,110 @@ class PlaybackService : MediaSessionService() {
         mediaSession = null
         player = null
         super.onDestroy()
+    }
+
+    /**
+     * 服务被氢桌面插件 / 媒体键唤起时，播放器队列通常为空。
+     * 这里只恢复“本地可直接播放”的现场并开始播放；在线地址解析和需要软件解码的 FLAC/APE
+     * 打开主界面交给完整播放链路，避免在服务里重复一套转码/解析逻辑。
+     */
+    private fun restoreSavedPlaybackAndStart() {
+        if (externalRestoreInFlight) return
+        externalRestoreInFlight = true
+        serviceScope.launch {
+            try {
+                val active = player ?: return@launch
+                val raw = withContext(Dispatchers.IO) {
+                    runCatching { settingsRepository.playbackState.first() }.getOrNull()
+                }
+                val snapshot = PlaybackStateCodec.decode(raw)
+                if (snapshot == null || snapshot.queue.isEmpty()) {
+                    stopSelf()
+                    return@launch
+                }
+                if (active.mediaItemCount > 0) return@launch
+                val queue = snapshot.queue.map { item ->
+                    if (item.isOnline && !item.sourceId.isNullOrBlank() && item.uri.scheme?.startsWith("http") == true) {
+                        item.copy(uri = Uri.parse("moyin-source://restored/${Uri.encode(item.sourceId)}/${Uri.encode(item.sourceKey.orEmpty())}"))
+                    } else {
+                        item
+                    }
+                }
+                var index = snapshot.index.coerceIn(0, queue.lastIndex)
+                var position = snapshot.positionMs.coerceAtLeast(0L)
+                val savedDuration = queue[index].durationMs
+                if (savedDuration > 0L && position >= savedDuration - 1_500L) {
+                    if (index < queue.lastIndex) index += 1
+                    position = 0L
+                }
+                val track = queue[index]
+                val needsUi = track.isOnline ||
+                    (AudioCompat.requiresSoftwareDecode(track, false) &&
+                        AudioCompat.cachedWav(this@PlaybackService, track, false) == null)
+                if (needsUi) {
+                    openMainActivityForPlayback()
+                    stopSelf()
+                    return@launch
+                }
+                val items = queue.map { mediaItemForExternalRestore(it) }
+                active.shuffleModeEnabled = snapshot.shuffle
+                active.repeatMode = snapshot.repeatMode
+                restoringExternalPlayback = true
+                active.setMediaItems(items, index, position)
+                active.prepare()
+                active.play()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                restoringExternalPlayback = false
+                stopSelf()
+            } finally {
+                externalRestoreInFlight = false
+            }
+        }
+    }
+
+    private fun openMainActivityForPlayback() {
+        ExternalPlaybackRequest.requestPlay()
+        runCatching {
+            val intent = Intent().apply {
+                setClassName(packageName, "com.chiyin.carmusic.MainActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_PLAY_ON_OPEN, true)
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun mediaItemForExternalRestore(track: Track): MediaItem {
+        val wav = AudioCompat.cachedWav(this, track, false)
+        val uri = when {
+            wav != null -> Uri.fromFile(wav)
+            track.isOnline -> track.uri
+            !track.path.isNullOrBlank() -> Uri.fromFile(File(track.path))
+            else -> track.uri
+        }
+        val extras = Bundle().apply {
+            putString("lyricsUri", track.lyricsUri)
+            putString("coverUri", track.coverUri)
+            putString("path", track.path)
+            putString("sourceName", track.sourceName)
+            putLong("durationMs", track.durationMs)
+            putLong("albumId", track.albumId)
+            putBoolean("isOnline", track.isOnline)
+        }
+        return MediaItem.Builder()
+            .setMediaId(track.id.toString())
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .setExtras(extras)
+                    .build()
+            )
+            .build()
     }
 
     /* ----------------------------- 实体按键 ----------------------------- */
@@ -289,7 +449,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun playOrRestart(target: Player) {
-        if (target.mediaItemCount == 0) return
+        if (target.mediaItemCount == 0) {
+            restoreSavedPlaybackAndStart()
+            return
+        }
         // 播完最后一首后按方向盘播放键：从当前曲目开头重新播放，而不是停在没有声音的 ENDED 状态。
         if (target.playbackState == Player.STATE_ENDED) {
             target.seekToDefaultPosition(target.currentMediaItemIndex)
@@ -429,6 +592,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        const val EXTRA_PLAY_ON_OPEN = "com.chiyin.carmusic.extra.PLAY_ON_OPEN"
+        const val ACTION_PREPARE_SESSION = "com.chiyin.carmusic.action.PREPARE_SESSION"
+
         /** 兼容网易云等外链对播放器 UA 的校验；不使用默认 ExoPlayer UA。 */
         private const val ONLINE_MEDIA_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"

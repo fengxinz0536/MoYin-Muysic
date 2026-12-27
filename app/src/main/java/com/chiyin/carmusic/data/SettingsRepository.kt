@@ -35,6 +35,8 @@ class SettingsRepository(private val context: Context) {
     private val audioSurroundKey = intPreferencesKey("audio_surround")
     private val audioPreampKey = floatPreferencesKey("audio_preamp_db")
     private val audioLimiterKey = booleanPreferencesKey("audio_limiter_enabled")
+    private val steeringPrevKey = intPreferencesKey("steering_prev_keycode")
+    private val steeringNextKey = intPreferencesKey("steering_next_keycode")
 
     val skinId: Flow<String> = context.dataStore.data.map { it[skinKey] ?: SKIN_DARK }
 
@@ -70,6 +72,11 @@ class SettingsRepository(private val context: Context) {
 
     val sleepTimerMinutes: Flow<Int> = context.dataStore.data.map {
         it[sleepTimerMinutesKey] ?: 0
+    }
+
+    /** 方向盘切歌按键映射（KeyEvent.keyCode），-1 表示未适配。 */
+    val steeringKeyBindings: Flow<Pair<Int, Int>> = context.dataStore.data.map {
+        (it[steeringPrevKey] ?: -1) to (it[steeringNextKey] ?: -1)
     }
 
     /** 播放内核与 DSP 音效的统一设置流；旧版本没有这些 key 时使用安全默认值。 */
@@ -132,6 +139,16 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit {
             it[sleepTimerMinutesKey] = 0
             it[sleepTimerEndKey] = 0L
+        }
+    }
+
+    /** 保存方向盘按键映射；同一按键被另一个动作占用时清除旧绑定，避免切歌冲突。 */
+    suspend fun saveSteeringKey(previousKeyCode: Int, nextKeyCode: Int) {
+        val prev = previousKeyCode.takeIf { it > 0 } ?: -1
+        val next = nextKeyCode.takeIf { it > 0 } ?: -1
+        context.dataStore.edit { prefs ->
+            if (prev > 0) prefs[steeringPrevKey] = prev else prefs.remove(steeringPrevKey)
+            if (next > 0) prefs[steeringNextKey] = next else prefs.remove(steeringNextKey)
         }
     }
 

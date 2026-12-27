@@ -53,4 +53,6 @@ data class PlaybackSnapshot(
     val index: Int,
     val positionMs: Long,
     val wasPlaying: Boolean = false,
+    val shuffle: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_ALL,
 )

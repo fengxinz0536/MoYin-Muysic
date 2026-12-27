@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,8 +40,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chiyin.carmusic.data.ArtworkRepository
 import com.chiyin.carmusic.playback.AppVisibility
+import com.chiyin.carmusic.playback.ExternalPlaybackRequest
 import com.chiyin.carmusic.playback.FloatingLyricsOverlay
+import com.chiyin.carmusic.playback.PlaybackService
 import com.chiyin.carmusic.playback.PlayerViewModel
+import com.chiyin.carmusic.playback.SteeringKeyAction
+import com.chiyin.carmusic.playback.SteeringWheelKeyAdapter
 import com.chiyin.carmusic.ui.FolderBrowserScreen
 import com.chiyin.carmusic.ui.LocalFolderBrowserScreen
 import com.chiyin.carmusic.ui.landscape.LandscapeApp
@@ -53,10 +59,52 @@ import com.chiyin.carmusic.util.requiredAudioPermission
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handlePlayRequestIntent(intent)
         enableEdgeToEdge()
         setContent {
             MengYinRoot()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePlayRequestIntent(intent)
+    }
+
+    private fun handlePlayRequestIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(PlaybackService.EXTRA_PLAY_ON_OPEN, false) == true) {
+            intent.removeExtra(PlaybackService.EXTRA_PLAY_ON_OPEN)
+            ExternalPlaybackRequest.requestPlay()
+        }
+    }
+
+    /**
+     * 方向盘按键学习：普通按键只在 Activity 收到，媒体键通常先走 MediaSession 回调；
+     * 两条路径都接入同一个 [SteeringWheelKeyAdapter]。学习完成后，用户映射的自定义车机按键
+     * 也在这里转成上一曲/下一曲，保证应用在前台时同样生效。
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (SteeringWheelKeyAdapter.captureKey(event.keyCode)) return true
+        } else if (event.action == KeyEvent.ACTION_UP && SteeringWheelKeyAdapter.shouldSwallowRelease(event.keyCode)) {
+            return true
+        }
+        if (SteeringWheelKeyAdapter.learning.value != null) {
+            if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) return true
+        }
+        val mapped = SteeringWheelKeyAdapter.resolve(event.keyCode)
+        if (mapped != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val handler = SteeringWheelKeyAdapter.commandHandler
+                when (mapped) {
+                    SteeringKeyAction.PREVIOUS -> handler?.invoke(SteeringKeyAction.PREVIOUS)
+                    SteeringKeyAction.NEXT -> handler?.invoke(SteeringKeyAction.NEXT)
+                }
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -86,6 +134,8 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
     val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
     val sleepTimerEndMs by viewModel.sleepTimerEndMs.collectAsStateWithLifecycle()
     val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
+    val externalPlayRequest by ExternalPlaybackRequest.requests.collectAsStateWithLifecycle()
+    var handledExternalPlayRequest by remember { mutableLongStateOf(0L) }
     val skin = remember(skinId) { Skin.fromId(skinId) }
 
     val context = LocalContext.current
@@ -96,6 +146,26 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
     var playbackTrigger by remember { mutableIntStateOf(0) }
     var overlayPermissionGranted by remember { mutableStateOf(FloatingLyricsOverlay.canDrawOverlays(context)) }
     var pendingOverlayEnable by remember { mutableStateOf(false) }
+    DisposableEffect(viewModel) {
+        SteeringWheelKeyAdapter.commandHandler = { action ->
+            when (action) {
+                SteeringKeyAction.PREVIOUS -> viewModel.previous()
+                SteeringKeyAction.NEXT -> viewModel.next()
+            }
+        }
+        onDispose {
+            if (SteeringWheelKeyAdapter.commandHandler != null) {
+                SteeringWheelKeyAdapter.commandHandler = null
+            }
+        }
+    }
+    LaunchedEffect(externalPlayRequest) {
+        if (externalPlayRequest > handledExternalPlayRequest) {
+            handledExternalPlayRequest = externalPlayRequest
+            viewModel.playFromExternalRequest()
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->

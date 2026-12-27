@@ -1,6 +1,7 @@
 package com.chiyin.carmusic.data
 
 import android.net.Uri
+import androidx.media3.common.Player
 import com.chiyin.carmusic.playback.PlaybackSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +35,8 @@ object PlaybackStateCodec {
             put("index", snapshot.index)
             put("positionMs", snapshot.positionMs)
             put("wasPlaying", snapshot.wasPlaying)
+            put("shuffle", snapshot.shuffle)
+            put("repeatMode", snapshot.repeatMode)
             put("queue", queue)
         }.toString()
     }.getOrDefault("")
@@ -73,7 +76,11 @@ object PlaybackStateCodec {
             val position = root.optLong("positionMs", 0L).coerceAtLeast(0L)
             // 旧版快照没有 wasPlaying：默认按“上次在播放”处理，升级后即可自动续播。
             val wasPlaying = root.optBoolean("wasPlaying", true)
-            PlaybackSnapshot(tracks, index, position, wasPlaying)
+            val shuffle = root.optBoolean("shuffle", false)
+            val repeatMode = root.optInt("repeatMode", Player.REPEAT_MODE_ALL)
+                .takeIf { it == Player.REPEAT_MODE_OFF || it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL }
+                ?: Player.REPEAT_MODE_ALL
+            PlaybackSnapshot(tracks, index, position, wasPlaying, shuffle, repeatMode)
         }.getOrNull()
     }
 

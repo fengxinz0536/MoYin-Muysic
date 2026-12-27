@@ -163,6 +163,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _audioSettings = MutableStateFlow(AudioSettings())
     val audioSettings: StateFlow<AudioSettings> = _audioSettings.asStateFlow()
 
+    private val _steeringPrevKeyCode = MutableStateFlow(SteeringWheelKeyAdapter.UNBOUND)
+    val steeringPrevKeyCode: StateFlow<Int> = _steeringPrevKeyCode.asStateFlow()
+
+    private val _steeringNextKeyCode = MutableStateFlow(SteeringWheelKeyAdapter.UNBOUND)
+    val steeringNextKeyCode: StateFlow<Int> = _steeringNextKeyCode.asStateFlow()
+
     private var controller: MediaController? = null
     private var pendingPlay: PendingPlay? = null
     private var pollJob: Job? = null
@@ -196,6 +202,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingSnapshot: PlaybackSnapshot? = null
     private var snapshotLoaded = false
     private var restoreApplied = false
+    private var pendingExternalPlay = false
 
     private val persistMutex = Mutex()
     private var lastPersistAt = 0L
@@ -219,8 +226,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             prefetchNextOnline()
         }
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = syncFromController()
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = syncFromController()
-        override fun onRepeatModeChanged(repeatMode: Int) = syncFromController()
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            syncFromController()
+            persistPlaybackIfNeeded(force = true)
+        }
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            syncFromController()
+            persistPlaybackIfNeeded(force = true)
+        }
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             val wasPlaying = _uiState.value.isPlaying
             syncFromController()
@@ -249,6 +262,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             settingsRepository.sleepTimerMinutes.collect { _sleepTimerMinutes.value = it }
+        }
+        viewModelScope.launch {
+            settingsRepository.steeringKeyBindings.collect { (previous, next) ->
+                val prev = previous.takeIf { it > 0 } ?: SteeringWheelKeyAdapter.UNBOUND
+                val nextKey = next.takeIf { it > 0 } ?: SteeringWheelKeyAdapter.UNBOUND
+                _steeringPrevKeyCode.value = prev
+                _steeringNextKeyCode.value = nextKey
+                SteeringWheelKeyAdapter.updateMappings(prev, nextKey)
+            }
+        }
+        viewModelScope.launch {
+            SteeringWheelKeyAdapter.capture.collect { captured ->
+                if (captured != null) {
+                    assignSteeringKey(captured.action, captured.keyCode)
+                    SteeringWheelKeyAdapter.consumeCapture()
+                }
+            }
         }
         // 先展示上次扫描的曲库快照，首屏无需等待 U 盘全盘扫描即可点歌。
         viewModelScope.launch {
@@ -365,16 +395,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val snapshot = pendingSnapshot
         pendingSnapshot = null
 
-        // 服务仍存活：控制器里已有队列，只把曲目信息补回界面，不改动正在播放的进度。
+        // 服务仍存活（或刚被氢桌面/媒体键唤起并恢复了队列）：只把曲目信息补回界面，不改动播放进度。
         if (c.mediaItemCount > 0) {
             if (snapshot != null && snapshot.queue.isNotEmpty()) {
+                val restoredQueue = restoreQueueForSnapshot(snapshot)
                 val mediaId = c.currentMediaItem?.mediaId?.toLongOrNull()
-                val current = snapshot.queue.firstOrNull { it.id == mediaId }
-                    ?: snapshot.queue.getOrNull(c.currentMediaItemIndex)
-                _uiState.update { it.copy(queue = snapshot.queue, current = current) }
+                val current = restoredQueue.firstOrNull { it.id == mediaId }
+                    ?: restoredQueue.getOrNull(c.currentMediaItemIndex)
+                _uiState.update {
+                    it.copy(
+                        queue = restoredQueue,
+                        current = current,
+                        durationMs = current?.durationMs ?: it.durationMs,
+                    )
+                }
                 lastLyricsTrackId = current?.id
                 syncFromController()
             }
+            pendingExternalPlay = false
             return
         }
 
@@ -389,15 +427,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 position = 0L
             }
             // 在线曲目的临时地址不跨进程复用：恢复时强制重新走源解析。
-            val restoredQueue = snapshot.queue.map { item ->
-                if (item.isOnline && !item.sourceId.isNullOrBlank() && item.uri.scheme?.startsWith("http") == true) {
-                    item.copy(uri = Uri.parse("moyin-source://restored/${Uri.encode(item.sourceId)}/${Uri.encode(item.sourceKey.orEmpty())}"))
-                } else {
-                    item
-                }
-            }
+            val restoredQueue = restoreQueueForSnapshot(snapshot)
             val track = restoredQueue[index]
-            // 启动策略：保留上次曲目、队列与进度作为播放记忆，但一律不自动开始播放。
+            runCatching {
+                c.shuffleModeEnabled = snapshot.shuffle
+                c.repeatMode = snapshot.repeatMode
+            }
+            // 启动策略：保留上次曲目、队列、播放模式与进度作为播放记忆，但一律不自动开始播放。
             // 默认本地播放优先：若记忆的是在线曲目，启动时也不自动联网解析地址或请求在线歌词/封面，
             // 仅显示暂停态，用户点击播放后再走在线源解析。
             _uiState.update {
@@ -407,6 +443,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     isPlaying = false,
                     positionMs = position,
                     durationMs = track.durationMs,
+                    shuffle = snapshot.shuffle,
+                    repeatMode = snapshot.repeatMode,
                     preparingFlac = false,
                     preparingLabel = "",
                 )
@@ -421,8 +459,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             lastPersistPosition = position
             lastPersistPlaying = false
             lastPersistAt = System.currentTimeMillis()
+            if (pendingExternalPlay) {
+                pendingExternalPlay = false
+                playFromExternalRequest()
+            }
+        } else {
+            pendingExternalPlay = false
         }
     }
+
+    /** 在线曲目的临时直链不跨进程复用；界面恢复和 PlaybackService 外部唤醒必须得到同一份队列 URI。 */
+    private fun restoreQueueForSnapshot(snapshot: PlaybackSnapshot): List<Track> =
+        snapshot.queue.map { item ->
+            if (item.isOnline && !item.sourceId.isNullOrBlank() && item.uri.scheme?.startsWith("http") == true) {
+                item.copy(uri = Uri.parse("moyin-source://restored/${Uri.encode(item.sourceId)}/${Uri.encode(item.sourceKey.orEmpty())}"))
+            } else {
+                item
+            }
+        }
 
     private fun persistPlaybackIfNeeded(force: Boolean = false) {
         val state = _uiState.value
@@ -465,6 +519,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             index = index,
             positionMs = position,
             wasPlaying = playingNow,
+            shuffle = if (c != null && c.isConnected) c.shuffleModeEnabled else state.shuffle,
+            repeatMode = if (c != null && c.isConnected) c.repeatMode else state.repeatMode,
         )
         viewModelScope.launch {
             persistMutex.withLock {
@@ -1939,6 +1995,77 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addToQueue(track: Track): Int = addToQueue(listOf(track))
 
+    /** 外部入口（氢桌面插件 / 媒体键）要求播放时，恢复最近播放现场并开始播放。 */
+    fun playFromExternalRequest() {
+        val state = _uiState.value
+        val current = state.current
+        if (current == null) {
+            pendingExternalPlay = true
+            return
+        }
+        yieldAutoScanForPlayback()
+        val queue = state.queue.ifEmpty { listOf(current) }
+        val index = queue.indexOfFirst { it.id == current.id }
+            .let { if (it >= 0) it else queue.indexOfFirst { item -> item.uri == current.uri }.coerceAtLeast(0) }
+        val pending = PendingPlay(queue, index, state.positionMs, autoPlay = true)
+        restoreGuardTrackId = null
+        lastPersistTrackId = null
+        val c = controller
+        if (c == null || !c.isConnected) {
+            pendingPlay = pending
+            connectFailures = 0
+            if (!connecting) connect()
+            return
+        }
+        pendingPlay = null
+        startQueuePrepared(c, pending, autoPlay = true)
+        persistPlaybackIfNeeded(force = true)
+    }
+
+    /** 保存方向盘上一曲/下一曲按键映射；同一按键被另一操作占用时清除旧绑定。 */
+    fun assignSteeringKey(action: SteeringKeyAction, keyCode: Int) {
+        if (!SteeringWheelKeyAdapter.isBindableKey(keyCode)) return
+        val oldPrev = _steeringPrevKeyCode.value
+        val oldNext = _steeringNextKeyCode.value
+        val newPrev: Int
+        val newNext: Int
+        when (action) {
+            SteeringKeyAction.PREVIOUS -> {
+                newPrev = keyCode
+                newNext = if (oldNext == keyCode) SteeringWheelKeyAdapter.UNBOUND else oldNext
+            }
+            SteeringKeyAction.NEXT -> {
+                newNext = keyCode
+                newPrev = if (oldPrev == keyCode) SteeringWheelKeyAdapter.UNBOUND else oldPrev
+            }
+        }
+        _steeringPrevKeyCode.value = newPrev
+        _steeringNextKeyCode.value = newNext
+        SteeringWheelKeyAdapter.updateMappings(newPrev, newNext)
+        viewModelScope.launch {
+            runCatching { settingsRepository.saveSteeringKey(newPrev, newNext) }
+        }
+        val message = buildString {
+            append(action.label)
+            append("已适配：")
+            append(SteeringWheelKeyAdapter.keyLabel(keyCode))
+            val clearedOther = (action == SteeringKeyAction.PREVIOUS && newNext != oldNext) ||
+                (action == SteeringKeyAction.NEXT && newPrev != oldPrev)
+            if (clearedOther) append("（已清除另一个动作的原绑定）")
+        }
+        Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun clearSteeringKeys() {
+        _steeringPrevKeyCode.value = SteeringWheelKeyAdapter.UNBOUND
+        _steeringNextKeyCode.value = SteeringWheelKeyAdapter.UNBOUND
+        SteeringWheelKeyAdapter.updateMappings(SteeringWheelKeyAdapter.UNBOUND, SteeringWheelKeyAdapter.UNBOUND)
+        viewModelScope.launch {
+            runCatching { settingsRepository.saveSteeringKey(SteeringWheelKeyAdapter.UNBOUND, SteeringWheelKeyAdapter.UNBOUND) }
+        }
+        Toast.makeText(getApplication(), "已清除方向盘按键适配", Toast.LENGTH_SHORT).show()
+    }
+
     fun togglePlayPause() {
         val state = _uiState.value
         val current = state.current ?: return
@@ -1959,6 +2086,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val index = queue.indexOfFirst { it.id == current.id }
                     .let { if (it >= 0) it else queue.indexOfFirst { item -> item.uri == current.uri }.coerceAtLeast(0) }
                 val currentUri = c.currentMediaItem?.localConfiguration?.uri
+                if (needsOnlineResolve(current)) {
+                    playQueue(queue, index, state.positionMs)
+                    return
+                }
                 val needsFlacPrepare = AudioCompat.requiresSoftwareDecode(current, forceCompatFlac()) &&
                     (c.mediaItemCount == 0 || !AudioCompat.isWavUri(currentUri))
                 if (needsFlacPrepare) {
@@ -2030,6 +2161,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (!c.isConnected) return
         c.shuffleModeEnabled = !c.shuffleModeEnabled
         syncFromController()
+        persistPlaybackIfNeeded(force = true)
     }
 
     fun cycleRepeatMode() {
@@ -2042,6 +2174,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         c.repeatMode = next
         syncFromController()
+        persistPlaybackIfNeeded(force = true)
     }
 
     /* ----------------------------- 自定义音乐源管理 ----------------------------- */

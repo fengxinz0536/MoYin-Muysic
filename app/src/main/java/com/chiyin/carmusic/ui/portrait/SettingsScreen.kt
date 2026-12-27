@@ -100,6 +100,15 @@ fun SettingsPortraitScreen(
     val musicSources by viewModel.musicSources.collectAsStateWithLifecycle(initialValue = emptyList())
     var showAudioEffects by rememberSaveable { mutableStateOf(false) }
     var showMusicSources by rememberSaveable { mutableStateOf(false) }
+    var showSteeringAdapt by rememberSaveable { mutableStateOf(false) }
+    if (showSteeringAdapt) {
+        SteeringWheelScreen(
+            viewModel = viewModel,
+            skin = skin,
+            onBack = { showSteeringAdapt = false },
+        )
+        return
+    }
     if (showMusicSources) {
         MusicSourceScreen(
             viewModel = viewModel,
@@ -245,6 +254,7 @@ fun SettingsPortraitScreen(
                                 floatingLyricsEnabled = floatingLyricsEnabled,
                                 overlayPermissionGranted = overlayPermissionGranted,
                                 onToggleFloatingLyrics = onToggleFloatingLyrics,
+                                onOpenSteering = { showSteeringAdapt = true },
                             )
                             AudioEngineSection(
                                 audioSettings = audioSettings,
@@ -289,6 +299,7 @@ fun SettingsPortraitScreen(
                         floatingLyricsEnabled = floatingLyricsEnabled,
                         overlayPermissionGranted = overlayPermissionGranted,
                         onToggleFloatingLyrics = onToggleFloatingLyrics,
+                        onOpenSteering = { showSteeringAdapt = true },
                     )
                     AudioEngineSection(
                         audioSettings = audioSettings,
@@ -594,6 +605,7 @@ private fun CarSection(
     floatingLyricsEnabled: Boolean,
     overlayPermissionGranted: Boolean,
     onToggleFloatingLyrics: () -> Unit,
+    onOpenSteering: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SettingsSection(title = "车机专属", modifier = modifier, trailing = "行车场景") {
@@ -609,10 +621,10 @@ private fun CarSection(
         )
         RowDivider()
         SettingsRow(
-            title = "方向盘 / 面板实体按键",
-            subtitle = "播放暂停 · 切歌 · 10 秒快进快退",
-            trailing = "已支持",
-            trailingAccent = false,
+            title = "方向盘按键适配",
+            subtitle = "上一曲 / 下一曲按键学习，其他按键保持系统默认",
+            trailing = "进入",
+            onClick = onOpenSteering,
         )
         RowDivider()
         SettingsRow(

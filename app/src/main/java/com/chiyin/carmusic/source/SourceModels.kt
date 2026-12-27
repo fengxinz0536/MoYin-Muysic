@@ -7,7 +7,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** 音乐源管理页默认预填的推荐洛雪兼容聚合源（仅预填，不自动下载或启用）。 */
-const val DEFAULT_ONLINE_SOURCE_URL = "https://gcore.jsdelivr.net/gh/liuyunss/LX-source@master/juhe.js"
+const val DEFAULT_ONLINE_SOURCE_URL = "https://raw.githubusercontent.com/pdone/lx-music-source/main/allinone/latest.js"
 
 
 /** 自定义源初始化状态。 */
