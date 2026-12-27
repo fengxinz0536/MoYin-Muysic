@@ -1,4 +1,4 @@
-name: Publish MengYin Release
+name: Publish MengYin v3.0.1
 
 on:
   push:
@@ -20,65 +20,50 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download and verify repository source bundle
+      - name: Download and verify v3.0.1 source bundle
         run: |
           set -euo pipefail
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o /tmp/mengyin-source.zip "https://aka.doubaocdn.com/s/ShFjpH9DPM"
-          echo "8965d1da62176cdf6e19b69868a77e4d05d67ce982cd188577ed40c0fecafff8  /tmp/mengyin-source.zip" | sha256sum -c -
-          unzip -o /tmp/mengyin-source.zip -d .
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o /tmp/mengyin-source-v3.0.1.zip "https://aka.doubaocdn.com/s/yTymhFeb6A"
+          echo "63367223dca8fc7ccfbe32cfa2a7e7db787d7aecbdbcb6ada7cc67c7ffe20c8e  /tmp/mengyin-source-v3.0.1.zip" | sha256sum -c -
+          unzip -o /tmp/mengyin-source-v3.0.1.zip -d .
           rm -f local.properties
 
-      - name: Download and verify arm64-v8a release APK
+      - name: Download and verify v3.0.1 signed APKs
         run: |
           set -euo pipefail
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.0.0-arm64-v8a-release.apk" "https://aka.doubaocdn.com/s/BoobWYpc3t"
-          echo "8ae5b5e0dc1f11aa30ea8ca72340f20ea6b9d2d67fca2e34345c6f4405c70e94  梦音-v3.0.0-arm64-v8a-release.apk" | sha256sum -c -
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.0.1-arm64-v8a-release.apk" "https://aka.doubaocdn.com/s/7KY5koawgx"
+          echo "6064e40514510339d5efd3bfc4dce41e84551e969e0de5a0ec79a176715d8425  梦音-v3.0.1-arm64-v8a-release.apk" | sha256sum -c -
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.0.1-armeabi-v7a-release.apk" "https://aka.doubaocdn.com/s/6aZA23b890"
+          echo "076cab4a620c6987dcd9487865b3239b64845c1818d5a349d8fe8f81fb034a60  梦音-v3.0.1-armeabi-v7a-release.apk" | sha256sum -c -
 
-      - name: Download and verify armeabi-v7a release APK
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.0.0-armeabi-v7a-release.apk" "https://aka.doubaocdn.com/s/9ytBZnM647"
-          echo "270d134e02a72fa24bbc0a83cbed4406d2d585bfc6f7571641bff1692d2cbec3  梦音-v3.0.0-armeabi-v7a-release.apk" | sha256sum -c -
-
-      - name: Commit source, docs and APKs
+      - name: Commit source, docs and v3.0.1 APKs
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm -f "梦音-v3.0.0-alpha12-02-debug.apk" || true
-          git rm -f "梦音-v3.0.0-alpha12-01-debug.apk" || true
           git add -A
-          git add -f "梦音-v3.0.0-arm64-v8a-release.apk" "梦音-v3.0.0-armeabi-v7a-release.apk"
+          git add -f "梦音-v3.0.1-arm64-v8a-release.apk" "梦音-v3.0.1-armeabi-v7a-release.apk"
           if git diff --cached --quiet; then
             echo "Repository already up to date"
           else
-            git commit -m "Release v3.0.0: signed dual-ABI APKs, stable docs and source"
+            git commit -m "Release v3.0.1: 车机实测修复、双 ABI 签名包与更新说明"
             git push
           fi
 
-      - name: Update repository description and topics
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh repo edit "$GITHUB_REPOSITORY" \
-            --description "梦音 MUYSIC — 安卓手机与车机双形态本地音乐播放器：横屏五宫格、本地曲库、播放列表、双内核与 DSP 音效、五款皮肤" \
-            --add-topic android-music-player --add-topic car-music --add-topic local-music-player --add-topic jetpack-compose --add-topic media3 || echo "Repository metadata update skipped (token permission)"
-
-      - name: Replace GitHub Release with v3.0.0
+      - name: Publish GitHub Release v3.0.1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          OLD_TAG="v3.0.0-alpha12-02"
-          TAG="v3.0.0"
-          gh release delete "$OLD_TAG" --yes --cleanup-tag || true
+          TAG="v3.0.1"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists"
+            gh release upload "$TAG" "梦音-v3.0.1-arm64-v8a-release.apk" "梦音-v3.0.1-armeabi-v7a-release.apk" --clobber
+            gh release edit "$TAG" --title "梦音 MUYSIC v3.0.1" --notes-file "docs/更新说明-v3.0.1.md" --latest
           else
             gh release create "$TAG" \
-              --title "梦音 MUYSIC v3.0.0 正式版" \
-              --notes-file "docs/更新说明-v3.0.0.md" \
+              --title "梦音 MUYSIC v3.0.1" \
+              --notes-file "docs/更新说明-v3.0.1.md" \
               --latest \
-              "梦音-v3.0.0-arm64-v8a-release.apk" \
-              "梦音-v3.0.0-armeabi-v7a-release.apk"
+              "梦音-v3.0.1-arm64-v8a-release.apk" \
+              "梦音-v3.0.1-armeabi-v7a-release.apk"
           fi
