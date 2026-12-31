@@ -1,4 +1,4 @@
-name: Publish MengYin v3.1.1
+name: Publish MengYin v3.1.2
 
 # Triggered on workflow update; downloads verified source bundle and signed APKs.
 on:
@@ -21,50 +21,50 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download and verify v3.1.1 source bundle
+      - name: Download and verify v3.1.2 source bundle
         run: |
           set -euo pipefail
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o /tmp/mengyin-source-v3.1.1.zip "https://aka.doubaocdn.com/s/TaV1AVqXUX"
-          echo "332cecc658f2d0cff99f0277cbae452f9c9920bf4c093468aecb22637e1485b9  /tmp/mengyin-source-v3.1.1.zip" | sha256sum -c -
-          unzip -o /tmp/mengyin-source-v3.1.1.zip -d .
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o /tmp/mengyin-source-v3.1.2.zip "https://aka.doubaocdn.com/s/LajAlZDLs7"
+          echo "1d0cdb6c874cc4f52683a884a190d6e5c9c3aeb0f8d19ac1cf00a096a76732d3  /tmp/mengyin-source-v3.1.2.zip" | sha256sum -c -
+          unzip -o /tmp/mengyin-source-v3.1.2.zip -d .
           rm -f local.properties
 
-      - name: Download and verify v3.1.1 signed APKs
+      - name: Download and verify v3.1.2 signed APKs
         run: |
           set -euo pipefail
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.1.1-arm64-v8a-release.apk" "https://aka.doubaocdn.com/s/7UkTdxcE4n"
-          echo "cda408bc2632b4d1cf028523bd5fade75d8479beebc8c6e03666df488ddf6d9d  梦音-v3.1.1-arm64-v8a-release.apk" | sha256sum -c -
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.1.1-armeabi-v7a-release.apk" "https://aka.doubaocdn.com/s/KWVOycrEbC"
-          echo "266091cefeddb592726c028cbbd8ea955cfdc17fd8ec9b2e014c480e92738381  梦音-v3.1.1-armeabi-v7a-release.apk" | sha256sum -c -
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.1.2-arm64-v8a-release.apk" "https://aka.doubaocdn.com/s/rYr5bx0NbY"
+          echo "7652e55512a63a7c95d7ef0947a944a89d36f19ae5102c8299dcf33fa13877e8  梦音-v3.1.2-arm64-v8a-release.apk" | sha256sum -c -
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.1.2-armeabi-v7a-release.apk" "https://aka.doubaocdn.com/s/6MAfMMhLSt"
+          echo "b96b103ccc076374f76d8d3b51eb876d445ccc0f044baecb66b0aa1e03e59d09  梦音-v3.1.2-armeabi-v7a-release.apk" | sha256sum -c -
 
-      - name: Commit source, docs and v3.1.1 APKs
+      - name: Commit source, docs and v3.1.2 APKs
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git add -f "梦音-v3.1.1-arm64-v8a-release.apk" "梦音-v3.1.1-armeabi-v7a-release.apk"
+          git add -f "梦音-v3.1.2-arm64-v8a-release.apk" "梦音-v3.1.2-armeabi-v7a-release.apk"
           if git diff --cached --quiet; then
             echo "Repository already up to date"
           else
-            git commit -m "Release v3.1.1: 真机测试修复首次引导按钮与窄屏平板布局"
+            git commit -m "Release v3.1.2: 修复在线歌词自动同步与悬浮歌词"
             git push
           fi
 
-      - name: Publish GitHub Release v3.1.1
+      - name: Publish GitHub Release v3.1.2
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="v3.1.1"
+          TAG="v3.1.2"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "梦音-v3.1.1-arm64-v8a-release.apk" "梦音-v3.1.1-armeabi-v7a-release.apk" --clobber
-            gh release edit "$TAG" --title "梦音 MUYSIC v3.1.1" --notes-file "docs/更新说明-v3.1.1.md" --latest
+            gh release upload "$TAG" "梦音-v3.1.2-arm64-v8a-release.apk" "梦音-v3.1.2-armeabi-v7a-release.apk" --clobber
+            gh release edit "$TAG" --title "梦音 MUYSIC v3.1.2" --notes-file "docs/更新说明-v3.1.2.md" --latest
           else
             gh release create "$TAG" \
-              --title "梦音 MUYSIC v3.1.1" \
-              --notes-file "docs/更新说明-v3.1.1.md" \
+              --title "梦音 MUYSIC v3.1.2" \
+              --notes-file "docs/更新说明-v3.1.2.md" \
               --latest \
-              "梦音-v3.1.1-arm64-v8a-release.apk" \
-              "梦音-v3.1.1-armeabi-v7a-release.apk"
+              "梦音-v3.1.2-arm64-v8a-release.apk" \
+              "梦音-v3.1.2-armeabi-v7a-release.apk"
           fi
