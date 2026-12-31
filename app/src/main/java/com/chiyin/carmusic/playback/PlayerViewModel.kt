@@ -394,10 +394,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         durationMs = current?.durationMs ?: it.durationMs,
                     )
                 }
-                lastLyricsTrackId = current?.id
+                if (current != null) {
+                    // 服务里已有队列（系统回收界面后重开、外部媒体键续播等），界面必须重新加载歌词；
+                    // 只赋 lastLyricsTrackId 会让 syncFromController 误以为该曲歌词已加载而一直留空。
+                    lastLyricsTrackId = current.id
+                    loadLyrics(current)
+                }
                 syncFromController()
             }
-            pendingExternalPlay = false
+            if (pendingExternalPlay) {
+                pendingExternalPlay = false
+                playFromExternalRequest()
+            }
             return
         }
 
@@ -419,8 +427,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 c.repeatMode = snapshot.repeatMode
             }
             // 启动策略：保留上次曲目、队列、播放模式与进度作为播放记忆，但一律不自动开始播放。
-            // 默认本地播放优先：若记忆的是在线曲目，启动时也不自动联网解析地址或请求在线歌词/封面，
-            // 仅显示暂停态，用户点击播放后再走在线源解析。
+            // 默认本地播放优先：若记忆的是在线曲目，启动时也不自动联网解析地址或请求在线歌词/封面，仅显示暂停态。
+            // 先读本地歌词缓存（含上次在线匹配结果），有缓存就立即显示，避免启动后停在“暂无歌词”，但不发起网络请求。
             _uiState.update {
                 it.copy(
                     queue = restoredQueue,
@@ -436,10 +444,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             // 只恢复界面上的播放记忆，不在此刻绑定队列或 prepare 播放器：
             // 应用刚启动时如果立刻读文件预缓冲，会与曲库扫描争抢 U 盘/存储 IO，用户紧接着点播放就极易卡顿。
-            // 第一次点击播放时再由 playQueue() 一次性建立队列并开始缓冲，同时也避免启动时联网匹配歌词。
+            // 第一次点击播放时再由 playQueue() 一次性建立队列并开始缓冲；未命中缓存时再联网匹配歌词。
             lastLyricsTrackId = null
-            _lyrics.value = emptyList()
-            _lyricsLoading.value = false
+            loadCachedLyricsOnly(track)
             lastPersistTrackId = track.id
             lastPersistPosition = position
             lastPersistPlaying = false
@@ -609,6 +616,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             putString("coverUri", track.coverUri)
             putString("path", track.path)
             putString("sourceName", track.sourceName)
+            putString("sourceId", track.sourceId)
+            putString("sourceKey", track.sourceKey)
+            putString("sourceInfoJson", track.sourceInfoJson)
+            putString("artworkUrl", track.artworkUrl)
             putLong("durationMs", track.durationMs)
             putLong("albumId", track.albumId)
             putBoolean("isOnline", track.isOnline)
@@ -1091,9 +1102,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             // 二次播放同一首歌：内存缓存直接命中，不闪“正在匹配歌词”，也不重复联网。
             val memory = LyricsRepository.cachedInMemory(track)
             if (!memory.isNullOrBlank()) {
-                _lyrics.value = LrcParser.parse(memory)
-                _lyricsLoading.value = false
-                return
+                val parsed = LrcParser.parse(memory)
+                if (parsed.isNotEmpty()) {
+                    _lyrics.value = parsed
+                    _lyricsLoading.value = false
+                    return
+                }
             }
             _lyrics.value = emptyList()
             _lyricsLoading.value = false
@@ -1107,10 +1121,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         val raw = try {
                             withContext(Dispatchers.IO) {
                                 val fromSource = sourceManager.fetchLyrics(track, force = true).orEmpty()
+                                    .takeIf { LrcParser.parse(it).isNotEmpty() }.orEmpty()
                                 if (fromSource.isNotBlank()) {
                                     fromSource
                                 } else {
                                     OnlineMediaRepository.refreshLyrics(app, track).raw
+                                        .takeIf { LrcParser.parse(it).isNotEmpty() }.orEmpty()
                                 }
                             }
                         } catch (cancel: CancellationException) {
@@ -1137,7 +1153,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         LyricsReloadResult("", null)
                     }
                     if (generation != lyricsGeneration) return@launch
-                    if (result.raw.isNotBlank()) {
+                    if (result.raw.isNotBlank() && LrcParser.parse(result.raw).isNotEmpty()) {
                         _lyrics.value = LrcParser.parse(result.raw)
                         Toast.makeText(
                             app,
@@ -1158,8 +1174,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     ""
                 }
                 if (generation != lyricsGeneration) return@launch
-                if (cached.isNotBlank()) {
-                    _lyrics.value = LrcParser.parse(cached)
+                val cachedLines = LrcParser.parse(cached)
+                if (cachedLines.isNotEmpty()) {
+                    _lyrics.value = cachedLines
                     if (track.isOnline) fetchOnlineCover(track)
                     return@launch
                 }
@@ -1167,11 +1184,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val raw = try {
                     withContext(Dispatchers.IO) {
                         if (track.isOnline) {
+                            // 源返回了非时间轴文本（或空）时视为无效，继续用在线歌词渠道兜底。
                             val fromSource = sourceManager.fetchLyrics(track).orEmpty()
+                                .takeIf { LrcParser.parse(it).isNotEmpty() }.orEmpty()
                             if (fromSource.isNotBlank()) {
                                 fromSource
                             } else {
                                 OnlineMediaRepository.fetchLyrics(app, track).orEmpty()
+                                    .takeIf { LrcParser.parse(it).isNotEmpty() }.orEmpty()
                             }
                         } else {
                             LyricsRepository.loadForTrack(app, track)
@@ -1192,6 +1212,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** 启动恢复现场时只读本地歌词缓存，不触发网络请求；命中即显示，未命中保持空态等待用户点播。 */
+    private fun loadCachedLyricsOnly(track: Track) {
+        val generation = ++lyricsGeneration
+        lyricsJob?.cancel()
+        _lyrics.value = emptyList()
+        _lyricsLoading.value = false
+        val app = getApplication<Application>()
+        lyricsJob = viewModelScope.launch {
+            val cached = try {
+                withContext(Dispatchers.IO) { LyricsRepository.loadCachedOnly(app, track) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                ""
+            }
+            if (generation != lyricsGeneration) return@launch
+            val lines = LrcParser.parse(cached)
+            if (lines.isNotEmpty()) _lyrics.value = lines
+        }
+    }
+
     private fun fetchOnlineCover(track: Track) {
         if (!track.isOnline) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -1202,7 +1243,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     /** 播放页刷新按钮：重新联网并切换到下一个歌词渠道（LRCLIB ↔ 网易云音乐）；在线源重新向源请求。 */
     fun reloadLyrics() {
         val track = _uiState.value.current ?: return
-        if (_lyricsLoading.value) return
+        // 即使自动匹配仍在进行，也允许用户立即强制刷新（新的任务会让旧任务结果自动失效）。
         loadLyrics(track, forceReload = true)
     }
 

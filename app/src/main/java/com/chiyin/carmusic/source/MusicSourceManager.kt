@@ -123,8 +123,14 @@ class MusicSourceManager(private val context: Context) {
             val cached = SourceCache.readLyrics(context, track)
             if (!cached.isNullOrBlank()) return@withContext cached
         }
+        // 多数聚合源只在 inited 中声明 musicUrl，根本不支持 lyric 动作；
+        // 若仍调用脚本，部分脚本会忽略未知 action 导致等待整整 30 秒超时，拖慢歌词与播放取链。
+        val actions = store.current().firstOrNull { it.id == sourceId }
+            ?.platforms?.firstOrNull { it.key == platform }?.actions
+        if (actions != null && "lyric" !in actions) return@withContext null
         val runtime = ensureReadyRuntime(sourceId).getOrNull() ?: return@withContext null
-        val raw = runtime.resolveLyric(platform, infoJson).getOrNull().orEmpty()
+        val raw = runtime.resolveLyric(platform, infoJson, timeoutMs = SOURCE_LYRIC_TIMEOUT_MS)
+            .getOrNull().orEmpty()
         if (raw.isBlank()) return@withContext null
         SourceCache.writeLyrics(context, track, raw)
         raw
@@ -508,6 +514,11 @@ class MusicSourceManager(private val context: Context) {
     fun release() {
         val ids = runtimes.keys.toList()
         ids.forEach { closeRuntime(it) }
+    }
+
+    companion object {
+        /** 单次源脚本歌词调用上限；超时后交给公开在线歌词渠道，避免长时间卡在“正在匹配歌词”。 */
+        private const val SOURCE_LYRIC_TIMEOUT_MS = 8_000L
     }
 }
 

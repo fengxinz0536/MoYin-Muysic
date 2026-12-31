@@ -22,6 +22,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.chiyin.carmusic.data.ArtworkRepository
 import com.chiyin.carmusic.data.LyricsRepository
+import com.chiyin.carmusic.data.OnlineMediaRepository
 import com.chiyin.carmusic.data.PlaybackStateCodec
 import com.chiyin.carmusic.data.SettingsRepository
 import com.chiyin.carmusic.data.Track
@@ -362,6 +363,10 @@ class PlaybackService : MediaSessionService() {
             putString("coverUri", track.coverUri)
             putString("path", track.path)
             putString("sourceName", track.sourceName)
+            putString("sourceId", track.sourceId)
+            putString("sourceKey", track.sourceKey)
+            putString("sourceInfoJson", track.sourceInfoJson)
+            putString("artworkUrl", track.artworkUrl)
             putLong("durationMs", track.durationMs)
             putLong("albumId", track.albumId)
             putBoolean("isOnline", track.isOnline)
@@ -508,18 +513,20 @@ class PlaybackService : MediaSessionService() {
         lyricsTrackKey = key
         lyricsLines = emptyList()
         val track = trackFromMediaItem(mediaItem)
-        if (track.isOnline) {
-            lyricsLoading = false
-            updateOverlayLine()
-            return
-        }
         lyricsLoading = true
         updateOverlayLine()
         lyricsJob = serviceScope.launch {
             delay(350L)
             val raw = try {
                 withContext(Dispatchers.IO) {
-                    LyricsRepository.loadForTrack(applicationContext, track)
+                    if (track.isOnline) {
+                        // 在线曲目与界面共用同一份在线歌词缓存；没有缓存时联网匹配，让桌面悬浮层也能显示同步歌词。
+                        val app = applicationContext
+                        OnlineMediaRepository.readCachedLyrics(app, track)
+                            ?: OnlineMediaRepository.fetchLyrics(app, track).orEmpty()
+                    } else {
+                        LyricsRepository.loadForTrack(applicationContext, track)
+                    }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -554,6 +561,10 @@ class PlaybackService : MediaSessionService() {
             sourceName = extras?.getString("sourceName"),
             lyricsUri = lyricsUri,
             coverUri = extras?.getString("coverUri"),
+            sourceId = extras?.getString("sourceId"),
+            sourceKey = extras?.getString("sourceKey"),
+            sourceInfoJson = extras?.getString("sourceInfoJson"),
+            artworkUrl = extras?.getString("artworkUrl"),
         )
     }
 

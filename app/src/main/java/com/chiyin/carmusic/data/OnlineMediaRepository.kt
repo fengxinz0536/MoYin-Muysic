@@ -1,5 +1,6 @@
 package com.chiyin.carmusic.data
 
+import com.chiyin.carmusic.util.LrcParser
 import com.chiyin.carmusic.util.LyricsEncoding
 import com.chiyin.carmusic.util.isNetworkOnline
 import android.content.Context
@@ -9,6 +10,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -48,10 +50,13 @@ object OnlineMediaRepository {
     private val ARTWORK_SIZE = Regex("/\\d+x\\d+bb\\.")
     private val locks = HashMap<String, Mutex>()
 
+    /** 单个歌词渠道的最长等待时间；超时立即切换下一渠道，避免国内网络访问 LRCLIB 时长时间空白。 */
+    private const val CHANNEL_TIMEOUT_MS = 7_000L
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -121,13 +126,15 @@ object OnlineMediaRepository {
     fun cachedLyricsChannel(context: Context, track: Track): LyricsChannel? =
         readLyricsMeta(context, track)?.optString("channel")?.let { LyricsChannel.fromId(it) }
 
-    private suspend fun fetchLyricsFromChannel(q: Query, channel: LyricsChannel): String? {
-        val raw = when (channel) {
-            LyricsChannel.LRCLIB -> findLrclib(q)
-            LyricsChannel.NETEASE -> findNeteaseLyrics(q)
-        } ?: return null
-        return LyricsEncoding.repairMojibake(raw).takeIf { it.isNotBlank() }
-    }
+    private suspend fun fetchLyricsFromChannel(q: Query, channel: LyricsChannel): String? =
+        withTimeoutOrNull(CHANNEL_TIMEOUT_MS) {
+            val raw = when (channel) {
+                LyricsChannel.LRCLIB -> findLrclib(q)
+                LyricsChannel.NETEASE -> findNeteaseLyrics(q)
+            } ?: return@withTimeoutOrNull null
+            val fixed = LyricsEncoding.repairMojibake(raw)
+            fixed.takeIf { it.isNotBlank() && LrcParser.parse(it).isNotEmpty() }
+        }
 
     suspend fun fetchLyrics(context: Context, track: Track): String? {
         val query = queryFor(track)
@@ -141,7 +148,11 @@ object OnlineMediaRepository {
             currentCoroutineContext().ensureActive()
             lock.withLock {
                 readCachedLyrics(context, track)?.let { return it }
-                for (channel in listOf(LyricsChannel.LRCLIB, LyricsChannel.NETEASE)) {
+                // 优先上次命中的渠道，其次网易云（国内链路更稳），最后 LRCLIB 兜底。
+                val order = cachedLyricsChannel(context, track)
+                    ?.let { listOf(it, it.next()) }
+                    ?: listOf(LyricsChannel.NETEASE, LyricsChannel.LRCLIB)
+                for (channel in order) {
                     currentCoroutineContext().ensureActive()
                     val lyrics = fetchLyricsFromChannel(query, channel) ?: continue
                     saveMatchedLyrics(context, track, channel, lyrics, manual = false)
@@ -209,9 +220,12 @@ object OnlineMediaRepository {
     }
 
     fun readCachedLyrics(context: Context, track: Track): String? {
-        readCachedText(trackLyricsFile(context, track))?.let { return it }
+        // 旧版本可能把纯文本/损坏内容写进缓存；不可解析为带时间轴歌词时视为未命中，重新联网匹配。
+        readCachedText(trackLyricsFile(context, track))
+            ?.takeIf { LrcParser.parse(it).isNotEmpty() }?.let { return it }
         val key = cacheKeyFor(track)
         return readCachedText(cacheFile(context, "lyrics", "$key.lrc"))
+            ?.takeIf { LrcParser.parse(it).isNotEmpty() }
     }
 
     fun readCachedCover(context: Context, track: Track): ByteArray? {
