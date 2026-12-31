@@ -1,6 +1,6 @@
 name: Publish MengYin v3.1.2
 
-# Triggered on workflow update; downloads verified source bundle and signed APKs.
+# Triggered on workflow update; downloads verified source bundle and signed APKs. Retry.
 on:
   push:
     branches: [ main ]
