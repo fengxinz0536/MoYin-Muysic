@@ -95,7 +95,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** 方向盘 / 车机面板实体媒体键统一由 MediaSession 回调处理，不依赖界面是否在前台。 */
+    /** 车机面板实体媒体键统一由 MediaSession 回调处理，不依赖界面是否在前台。 */
     private val mediaSessionCallback = object : MediaSession.Callback {
         override fun onMediaButtonEvent(
             session: MediaSession,
@@ -107,21 +107,6 @@ class PlaybackService : MediaSessionService() {
             }
             @Suppress("DEPRECATION")
             val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                if (SteeringWheelKeyAdapter.captureKey(event.keyCode)) return true
-            } else if (event.action == KeyEvent.ACTION_UP && SteeringWheelKeyAdapter.shouldSwallowRelease(event.keyCode)) {
-                return true
-            }
-            val mappedAction = SteeringWheelKeyAdapter.resolve(event.keyCode)
-            if (mappedAction != null) {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    when (mappedAction) {
-                        SteeringKeyAction.PREVIOUS -> performMediaKey(session.player, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                        SteeringKeyAction.NEXT -> performMediaKey(session.player, KeyEvent.KEYCODE_MEDIA_NEXT)
-                    }
-                }
-                return true
-            }
             val handled = isHandledMediaKey(event.keyCode)
             if (!handled) return super.onMediaButtonEvent(session, controllerInfo, intent)
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -201,11 +186,6 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             settingsRepository.audioSettings.collect { settings ->
                 dspProcessor.update(DspConfig.from(settings))
-            }
-        }
-        serviceScope.launch {
-            settingsRepository.steeringKeyBindings.collect { (previous, next) ->
-                SteeringWheelKeyAdapter.updateMappings(previous, next)
             }
         }
         serviceScope.launch {

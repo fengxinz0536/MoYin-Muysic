@@ -23,8 +23,8 @@ android {
         applicationId = "com.chiyin.carmusic"
         minSdk = 21
         targetSdk = 35
-        versionCode = 301
-        versionName = "3.0.1"
+        versionCode = 302
+        versionName = "3.0.2"
     }
 
     signingConfigs {

@@ -6,7 +6,6 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,8 +43,6 @@ import com.chiyin.carmusic.playback.ExternalPlaybackRequest
 import com.chiyin.carmusic.playback.FloatingLyricsOverlay
 import com.chiyin.carmusic.playback.PlaybackService
 import com.chiyin.carmusic.playback.PlayerViewModel
-import com.chiyin.carmusic.playback.SteeringKeyAction
-import com.chiyin.carmusic.playback.SteeringWheelKeyAdapter
 import com.chiyin.carmusic.ui.FolderBrowserScreen
 import com.chiyin.carmusic.ui.LocalFolderBrowserScreen
 import com.chiyin.carmusic.ui.landscape.LandscapeApp
@@ -77,34 +74,6 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(PlaybackService.EXTRA_PLAY_ON_OPEN)
             ExternalPlaybackRequest.requestPlay()
         }
-    }
-
-    /**
-     * 方向盘按键学习：普通按键只在 Activity 收到，媒体键通常先走 MediaSession 回调；
-     * 两条路径都接入同一个 [SteeringWheelKeyAdapter]。学习完成后，用户映射的自定义车机按键
-     * 也在这里转成上一曲/下一曲，保证应用在前台时同样生效。
-     */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            if (SteeringWheelKeyAdapter.captureKey(event.keyCode)) return true
-        } else if (event.action == KeyEvent.ACTION_UP && SteeringWheelKeyAdapter.shouldSwallowRelease(event.keyCode)) {
-            return true
-        }
-        if (SteeringWheelKeyAdapter.learning.value != null) {
-            if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) return true
-        }
-        val mapped = SteeringWheelKeyAdapter.resolve(event.keyCode)
-        if (mapped != null) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                val handler = SteeringWheelKeyAdapter.commandHandler
-                when (mapped) {
-                    SteeringKeyAction.PREVIOUS -> handler?.invoke(SteeringKeyAction.PREVIOUS)
-                    SteeringKeyAction.NEXT -> handler?.invoke(SteeringKeyAction.NEXT)
-                }
-            }
-            return true
-        }
-        return super.dispatchKeyEvent(event)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -146,19 +115,6 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
     var playbackTrigger by remember { mutableIntStateOf(0) }
     var overlayPermissionGranted by remember { mutableStateOf(FloatingLyricsOverlay.canDrawOverlays(context)) }
     var pendingOverlayEnable by remember { mutableStateOf(false) }
-    DisposableEffect(viewModel) {
-        SteeringWheelKeyAdapter.commandHandler = { action ->
-            when (action) {
-                SteeringKeyAction.PREVIOUS -> viewModel.previous()
-                SteeringKeyAction.NEXT -> viewModel.next()
-            }
-        }
-        onDispose {
-            if (SteeringWheelKeyAdapter.commandHandler != null) {
-                SteeringWheelKeyAdapter.commandHandler = null
-            }
-        }
-    }
     LaunchedEffect(externalPlayRequest) {
         if (externalPlayRequest > handledExternalPlayRequest) {
             handledExternalPlayRequest = externalPlayRequest

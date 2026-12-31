@@ -163,12 +163,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _audioSettings = MutableStateFlow(AudioSettings())
     val audioSettings: StateFlow<AudioSettings> = _audioSettings.asStateFlow()
 
-    private val _steeringPrevKeyCode = MutableStateFlow(SteeringWheelKeyAdapter.UNBOUND)
-    val steeringPrevKeyCode: StateFlow<Int> = _steeringPrevKeyCode.asStateFlow()
-
-    private val _steeringNextKeyCode = MutableStateFlow(SteeringWheelKeyAdapter.UNBOUND)
-    val steeringNextKeyCode: StateFlow<Int> = _steeringNextKeyCode.asStateFlow()
-
     private var controller: MediaController? = null
     private var pendingPlay: PendingPlay? = null
     private var pollJob: Job? = null
@@ -262,23 +256,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             settingsRepository.sleepTimerMinutes.collect { _sleepTimerMinutes.value = it }
-        }
-        viewModelScope.launch {
-            settingsRepository.steeringKeyBindings.collect { (previous, next) ->
-                val prev = previous.takeIf { it > 0 } ?: SteeringWheelKeyAdapter.UNBOUND
-                val nextKey = next.takeIf { it > 0 } ?: SteeringWheelKeyAdapter.UNBOUND
-                _steeringPrevKeyCode.value = prev
-                _steeringNextKeyCode.value = nextKey
-                SteeringWheelKeyAdapter.updateMappings(prev, nextKey)
-            }
-        }
-        viewModelScope.launch {
-            SteeringWheelKeyAdapter.capture.collect { captured ->
-                if (captured != null) {
-                    assignSteeringKey(captured.action, captured.keyCode)
-                    SteeringWheelKeyAdapter.consumeCapture()
-                }
-            }
         }
         // 先展示上次扫描的曲库快照，首屏无需等待 U 盘全盘扫描即可点歌。
         viewModelScope.launch {
@@ -2020,50 +1997,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         pendingPlay = null
         startQueuePrepared(c, pending, autoPlay = true)
         persistPlaybackIfNeeded(force = true)
-    }
-
-    /** 保存方向盘上一曲/下一曲按键映射；同一按键被另一操作占用时清除旧绑定。 */
-    fun assignSteeringKey(action: SteeringKeyAction, keyCode: Int) {
-        if (!SteeringWheelKeyAdapter.isBindableKey(keyCode)) return
-        val oldPrev = _steeringPrevKeyCode.value
-        val oldNext = _steeringNextKeyCode.value
-        val newPrev: Int
-        val newNext: Int
-        when (action) {
-            SteeringKeyAction.PREVIOUS -> {
-                newPrev = keyCode
-                newNext = if (oldNext == keyCode) SteeringWheelKeyAdapter.UNBOUND else oldNext
-            }
-            SteeringKeyAction.NEXT -> {
-                newNext = keyCode
-                newPrev = if (oldPrev == keyCode) SteeringWheelKeyAdapter.UNBOUND else oldPrev
-            }
-        }
-        _steeringPrevKeyCode.value = newPrev
-        _steeringNextKeyCode.value = newNext
-        SteeringWheelKeyAdapter.updateMappings(newPrev, newNext)
-        viewModelScope.launch {
-            runCatching { settingsRepository.saveSteeringKey(newPrev, newNext) }
-        }
-        val message = buildString {
-            append(action.label)
-            append("已适配：")
-            append(SteeringWheelKeyAdapter.keyLabel(keyCode))
-            val clearedOther = (action == SteeringKeyAction.PREVIOUS && newNext != oldNext) ||
-                (action == SteeringKeyAction.NEXT && newPrev != oldPrev)
-            if (clearedOther) append("（已清除另一个动作的原绑定）")
-        }
-        Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
-    }
-
-    fun clearSteeringKeys() {
-        _steeringPrevKeyCode.value = SteeringWheelKeyAdapter.UNBOUND
-        _steeringNextKeyCode.value = SteeringWheelKeyAdapter.UNBOUND
-        SteeringWheelKeyAdapter.updateMappings(SteeringWheelKeyAdapter.UNBOUND, SteeringWheelKeyAdapter.UNBOUND)
-        viewModelScope.launch {
-            runCatching { settingsRepository.saveSteeringKey(SteeringWheelKeyAdapter.UNBOUND, SteeringWheelKeyAdapter.UNBOUND) }
-        }
-        Toast.makeText(getApplication(), "已清除方向盘按键适配", Toast.LENGTH_SHORT).show()
     }
 
     fun togglePlayPause() {

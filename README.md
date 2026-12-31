@@ -4,23 +4,23 @@
 
 梦音（MoYin / MUYSIC）是一款面向 **安卓手机竖屏** 与 **车机横屏** 双形态的原生音乐播放器，基于 Kotlin + Jetpack Compose + Media3 构建。它把本地曲库、车机交互、歌词封面、播放列表与音效控制做进同一套轻量应用里，尤其适合 Android 6–9 的老车机、旧手机和注重本地播放的用户。
 
-[![Version](https://img.shields.io/badge/version-3.0.1-e0566b)](https://github.com/fengxinz0536/MoYin-Muysic/releases)
+[![Version](https://img.shields.io/badge/version-3.0.2-e0566b)](https://github.com/fengxinz0536/MoYin-Muysic/releases)
 [![Platform](https://img.shields.io/badge/Android-5.0%2B-3ddc84)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/use-personal%20%26%20learning-lightgrey)](#说明)
 
 ## 最新版本
 
-- 版本：**v3.0.1 正式版**（versionCode **301**）
+- 版本：**v3.0.2 正式版**（versionCode **302**）
 - APK（按设备 ABI 二选一）：
-  - 64 位：[梦音-v3.0.1-arm64-v8a-release.apk](./梦音-v3.0.1-arm64-v8a-release.apk)（11,718,269 字节，约 11.2 MB）  
-    SHA-256：`6064e40514510339d5efd3bfc4dce41e84551e969e0de5a0ec79a176715d8425`
-  - 32 位：[梦音-v3.0.1-armeabi-v7a-release.apk](./梦音-v3.0.1-armeabi-v7a-release.apk)（11,669,305 字节，约 11.1 MB）  
-    SHA-256：`076cab4a620c6987dcd9487865b3239b64845c1818d5a349d8fe8f81fb034a60`
+  - 64 位：[梦音-v3.0.2-arm64-v8a-release.apk](./梦音-v3.0.2-arm64-v8a-release.apk)（11,699,718 字节，约 11.2 MB）  
+    SHA-256：`57aa4a9a5092fe88a902cf5f402f35c893f742bbab817fea5e2d321925222f97`
+  - 32 位：[梦音-v3.0.2-armeabi-v7a-release.apk](./梦音-v3.0.2-armeabi-v7a-release.apk)（11,650,758 字节，约 11.1 MB）  
+    SHA-256：`085d4205c8a4599f293c0dd3c574c23f1b21461bce384c4e03c3aa463d08a7c3`
 - 签名：**Release 签名**（证书 SHA-256 `b4fb66b6285f0c2e1d4eb960d120cd87d1b0adbe9993a7aba3263f4847bfcb91`）
-- 测试：**72 项单元测试全部通过**；vivo X9s Plus（Android 8.1，1080×1920）覆盖安装、播放、随机播放模式记忆、方向盘适配页布局等回归通过（方向盘实体键映射需在真实车机验收）
-- 本版重点：**车机实测反馈修复**——氢桌面 / 媒体键唤醒、播放模式记忆、方向盘上一曲 / 下一曲按键适配、黑胶旋转与音频播放稳定性优化、内置默认音源地址更新
-- 详细更新日志：[CHANGELOG.md](./CHANGELOG.md) ｜ [v3.0.1 正式版更新说明](./docs/更新说明-v3.0.1.md) ｜ [氢桌面适配分析](./docs/氢桌面适配分析.md)
+- 测试：**68 项单元测试全部通过**；`assembleRelease` 成功，`apksigner verify` 通过
+- 本版重点：**移除车机实测无效的方向盘自定义按键适配**，保留标准 MediaSession 媒体键响应；继续保留 v3.0.1 的氢桌面 / 媒体键唤醒、播放模式记忆、黑胶旋转与音频稳定性优化、默认音源地址更新
+- 详细更新日志：[CHANGELOG.md](./CHANGELOG.md) ｜ [v3.0.2 更新说明](./docs/更新说明-v3.0.2.md) ｜ [v3.0.1 更新说明](./docs/更新说明-v3.0.1.md) ｜ [氢桌面适配分析](./docs/氢桌面适配分析.md)
 - GitHub Releases：<https://github.com/fengxinz0536/MoYin-Muysic/releases>
 
 ## 为什么选择梦音
@@ -38,7 +38,7 @@
 - 车机横屏：左侧黑胶唱片 + 右侧歌词 / 播放列表双区 + 底部控制条，一屏掌握正在播放、歌词与队列。
 - 横屏播放页歌曲标题与歌词同轴居中，长标题走马灯滚动。
 - 横屏歌曲页支持 **横向五宫格** 选歌，一屏 5 张封面左右滑动；低高度屏幕自动紧凑排版，歌名不被裁切。
-- 支持方向盘 / 面板实体按键、音频焦点避让、媒体通知栏；设置内可为方向盘「上一曲 / 下一曲」按键做学习适配，前台与后台都能响应。
+- 支持系统标准媒体键与面板实体按键（上一曲 / 下一曲 / 播放 / 暂停）、音频焦点避让、媒体通知栏。
 - 兼容氢桌面等第三方车机桌面：开机提前建立媒体会话，支持桌面音乐插件绑定、媒体播放键冷启动唤醒并恢复上次队列播放。
 - 播放记忆与流畅起播：冷启动恢复上次曲目、队列、进度以及随机 / 循环播放模式并保持暂停；自动扫描延后并给播放让路，启动不预建队列 / 不抢跑缓冲，老车机点播放更跟手。
 
@@ -129,5 +129,5 @@ docs/           产品方案、版本说明与开源许可
 ## 说明
 
 - 本软件由 AI 辅助生成，仅供个人学习与娱乐使用；不内置任何音乐内容或盗版音源，用户自行导入的扩展脚本及内容需自行确保合法合规。
-- 当前版本为 **3.0.1 正式版**，采用 Release 签名与 32/64 位 ABI 分包；氢桌面完美联动与方向盘实体键映射仍需在对应车机环境验收；Android 6 / Android 11 机型回归测试与 2 小时连续播放压测结果将随后续版本补充。
+- 当前版本为 **3.0.2 正式版**，采用 Release 签名与 32/64 位 ABI 分包；氢桌面媒体键联动仍需在对应车机环境验收；Android 6 / Android 11 机型回归测试与 2 小时连续播放压测结果将随后续版本补充。
 - 历史版本：v3.0.0、v3.0.0-alpha12-02、v3.0.0-alpha12-01、v3.0.0-alpha12、v2.0.0-alpha22、v1.3.3-diag18。
