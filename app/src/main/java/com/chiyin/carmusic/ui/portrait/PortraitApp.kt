@@ -200,26 +200,30 @@ fun PortraitApp(
             )
         }
     }
-    if (wideMode) {
-        Row(Modifier.fillMaxSize().mengYinBackground(colors)) {
-            PortraitSideNav(
-                selected = PortraitTab.entries[tab],
-                onSelect = { tab = it.ordinal },
-                modifier = Modifier.fillMaxHeight(),
-            )
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 仅真正达到平板宽度时才启用左侧栏；小屏手机误选平板模式时回退底部导航，避免内容挤压裁切。
+        val sideNav = wideMode && maxWidth >= 600.dp
+        if (sideNav) {
+            Row(Modifier.fillMaxSize().mengYinBackground(colors)) {
+                PortraitSideNav(
+                    selected = PortraitTab.entries[tab],
+                    onSelect = { tab = it.ordinal },
+                    modifier = Modifier.fillMaxHeight(),
+                )
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) { screenContent() }
+                    miniPlayer()
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().mengYinBackground(colors)) {
                 Box(Modifier.weight(1f).fillMaxWidth()) { screenContent() }
                 miniPlayer()
+                PortraitBottomNav(
+                    selected = PortraitTab.entries[tab],
+                    onSelect = { tab = it.ordinal },
+                )
             }
-        }
-    } else {
-        Column(Modifier.fillMaxSize().mengYinBackground(colors)) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { screenContent() }
-            miniPlayer()
-            PortraitBottomNav(
-                selected = PortraitTab.entries[tab],
-                onSelect = { tab = it.ordinal },
-            )
         }
     }
 }

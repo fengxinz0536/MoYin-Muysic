@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,95 +62,109 @@ fun DeviceSetupScreen(
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .widthIn(max = 880.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .fillMaxHeight()
+                .padding(top = 20.dp, bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
+            Column(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_brand_mark),
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "选择你的使用设备",
-                color = colors.textPrimary,
-                fontSize = 28.sp,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "梦音会按你的选择优化界面布局与操作方式，之后可在设置中随时更改。",
-                color = colors.textSecondary,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
-
-            if (horizontal) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    DeviceMode.entries.forEach { mode ->
-                        DeviceOptionCard(
-                            mode = mode,
-                            selected = selected == mode,
-                            recommended = recommended == mode,
-                            onClick = { selected = mode },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DeviceMode.entries.forEach { mode ->
-                        DeviceOptionCard(
-                            mode = mode,
-                            selected = selected == mode,
-                            recommended = recommended == mode,
-                            onClick = { selected = mode },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Box(
-                modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Brush.horizontalGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.78f))))
-                    .clickable { onConfirm(selected) },
-                contentAlignment = Alignment.Center,
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_brand_mark),
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "以${selected.label}模式开始使用",
-                    color = colors.onAccent,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "选择你的使用设备",
+                    color = colors.textPrimary,
+                    fontSize = 28.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "梦音会按你的选择优化界面布局与操作方式，之后可在设置中随时更改。",
+                    color = colors.textSecondary,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(20.dp))
+
+                if (horizontal) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        DeviceMode.entries.forEach { mode ->
+                            DeviceOptionCard(
+                                mode = mode,
+                                selected = selected == mode,
+                                recommended = recommended == mode,
+                                onClick = { selected = mode },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DeviceMode.entries.forEach { mode ->
+                            DeviceOptionCard(
+                                mode = mode,
+                                selected = selected == mode,
+                                recommended = recommended == mode,
+                                onClick = { selected = mode },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(Brush.horizontalGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.78f))))
+                        .clickable { onConfirm(selected) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "以${selected.label}模式开始使用",
+                        color = colors.onAccent,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "之后可在 设置 → 设备模式 中切换",
+                    color = colors.textTertiary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "之后可在 设置 → 设备模式 中切换",
-                color = colors.textTertiary,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }

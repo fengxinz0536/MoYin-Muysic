@@ -4,23 +4,23 @@
 
 梦音（MoYin / MUYSIC）是一款面向 **安卓手机竖屏** 与 **车机横屏** 双形态的原生音乐播放器，基于 Kotlin + Jetpack Compose + Media3 构建。它把本地曲库、车机交互、歌词封面、播放列表与音效控制做进同一套轻量应用里，尤其适合 Android 6–9 的老车机、旧手机和注重本地播放的用户。
 
-[![Version](https://img.shields.io/badge/version-3.1.0-e0566b)](https://github.com/fengxinz0536/MoYin-Muysic/releases)
+[![Version](https://img.shields.io/badge/version-3.1.1-e0566b)](https://github.com/fengxinz0536/MoYin-Muysic/releases)
 [![Platform](https://img.shields.io/badge/Android-5.0%2B-3ddc84)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/use-personal%20%26%20learning-lightgrey)](#说明)
 
 ## 最新版本
 
-- 版本：**v3.1.0 正式版**（versionCode **310**）
+- 版本：**v3.1.1 正式版**（versionCode **311**）
 - APK（按设备 ABI 二选一）：
-  - 64 位：[梦音-v3.1.0-arm64-v8a-release.apk](./梦音-v3.1.0-arm64-v8a-release.apk)（3,672,784 字节，约 3.5 MB）  
-    SHA-256：`b745e81462c9fee98e22c64ddad1e3e6e0daf9bd8014a2db79ca8058b4f5d27d`
-  - 32 位：[梦音-v3.1.0-armeabi-v7a-release.apk](./梦音-v3.1.0-armeabi-v7a-release.apk)（3,623,838 字节，约 3.5 MB）  
-    SHA-256：`e75c6e9c80c49e85517238267cc122cee342e665839937245e527bc628998b3f`
+  - 64 位：[梦音-v3.1.1-arm64-v8a-release.apk](./梦音-v3.1.1-arm64-v8a-release.apk)（3,673,093 字节，约 3.5 MB）  
+    SHA-256：`cda408bc2632b4d1cf028523bd5fade75d8479beebc8c6e03666df488ddf6d9d`
+  - 32 位：[梦音-v3.1.1-armeabi-v7a-release.apk](./梦音-v3.1.1-armeabi-v7a-release.apk)（3,624,127 字节，约 3.5 MB）  
+    SHA-256：`266091cefeddb592726c028cbbd8ea955cfdc17fd8ec9b2e014c480e92738381`
 - 签名：**Release 签名**（证书 SHA-256 `b4fb66b6285f0c2e1d4eb960d120cd87d1b0adbe9993a7aba3263f4847bfcb91`）
-- 测试：**71 项单元测试全部通过**；`assembleRelease` 成功，`apksigner verify` 通过
-- 本版重点：**首次安装选择使用设备（手机 / 平板 / 车机）**，按设备自动适配布局、方向与设置项；同步开启 R8 混淆与资源压缩，安装包由约 11.7 MB 瘦身至约 3.6 MB
-- 详细更新日志：[CHANGELOG.md](./CHANGELOG.md) ｜ [v3.1.0 更新说明](./docs/更新说明-v3.1.0.md) ｜ [v3.0.2 更新说明](./docs/更新说明-v3.0.2.md) ｜ [氢桌面适配分析](./docs/氢桌面适配分析.md)
+- 测试：**71 项单元测试全部通过**；vivo X9s Plus（Android 8.1）真机覆盖升级、首次引导与设备模式切换实测通过；`assembleRelease` 成功，`apksigner verify` 通过
+- 本版重点：**v3.1.0 首次设备适配选择 + R8 瘦身（约 11.7 MB → 约 3.6 MB）**；v3.1.1 修复首次引导按钮首屏不可见与窄屏平板模式裁切问题
+- 详细更新日志：[CHANGELOG.md](./CHANGELOG.md) ｜ [v3.1.1 更新说明](./docs/更新说明-v3.1.1.md) ｜ [v3.1.0 更新说明](./docs/更新说明-v3.1.0.md) ｜ [v3.0.2 更新说明](./docs/更新说明-v3.0.2.md)
 - GitHub Releases：<https://github.com/fengxinz0536/MoYin-Muysic/releases>
 
 ## 为什么选择梦音
