@@ -1,4 +1,4 @@
-name: Publish MengYin v3.0.2
+name: Publish MengYin v3.1.0
 
 on:
   push:
@@ -20,50 +20,50 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download and verify v3.0.2 source bundle
+      - name: Download and verify v3.1.0 source bundle
         run: |
           set -euo pipefail
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o /tmp/mengyin-source-v3.0.2.zip "https://aka.doubaocdn.com/s/VL3sLktxBD"
-          echo "406afa14621da5e2fef40e4cb75910cb2064675656095e6deb86b968a0f444d6  /tmp/mengyin-source-v3.0.2.zip" | sha256sum -c -
-          unzip -o /tmp/mengyin-source-v3.0.2.zip -d .
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o /tmp/mengyin-source-v3.1.0.zip "https://aka.doubaocdn.com/s/cKG0NMVCAG"
+          echo "c1e3aa46330ea6b0e83bd5ab14eb6de29c1356421e754bce339fe3f88df832fb  /tmp/mengyin-source-v3.1.0.zip" | sha256sum -c -
+          unzip -o /tmp/mengyin-source-v3.1.0.zip -d .
           rm -f local.properties
 
-      - name: Download and verify v3.0.2 signed APKs
+      - name: Download and verify v3.1.0 signed APKs
         run: |
           set -euo pipefail
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.0.2-arm64-v8a-release.apk" "https://aka.doubaocdn.com/s/Sr4QZBucM4"
-          echo "57aa4a9a5092fe88a902cf5f402f35c893f742bbab817fea5e2d321925222f97  梦音-v3.0.2-arm64-v8a-release.apk" | sha256sum -c -
-          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.0.2-armeabi-v7a-release.apk" "https://aka.doubaocdn.com/s/ajC4qJPrkV"
-          echo "085d4205c8a4599f293c0dd3c574c23f1b21461bce384c4e03c3aa463d08a7c3  梦音-v3.0.2-armeabi-v7a-release.apk" | sha256sum -c -
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.1.0-arm64-v8a-release.apk" "https://aka.doubaocdn.com/s/n58zbJO1cW"
+          echo "b745e81462c9fee98e22c64ddad1e3e6e0daf9bd8014a2db79ca8058b4f5d27d  梦音-v3.1.0-arm64-v8a-release.apk" | sha256sum -c -
+          curl -fL --retry 3 --connect-timeout 20 --max-time 240 -o "梦音-v3.1.0-armeabi-v7a-release.apk" "https://aka.doubaocdn.com/s/m6LvhIVPEk"
+          echo "e75c6e9c80c49e85517238267cc122cee342e665839937245e527bc628998b3f  梦音-v3.1.0-armeabi-v7a-release.apk" | sha256sum -c -
 
-      - name: Commit source, docs and v3.0.2 APKs
+      - name: Commit source, docs and v3.1.0 APKs
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git add -f "梦音-v3.0.2-arm64-v8a-release.apk" "梦音-v3.0.2-armeabi-v7a-release.apk"
+          git add -f "梦音-v3.1.0-arm64-v8a-release.apk" "梦音-v3.1.0-armeabi-v7a-release.apk"
           if git diff --cached --quiet; then
             echo "Repository already up to date"
           else
-            git commit -m "Release v3.0.2: 移除无效方向盘自定义适配、双 ABI 签名包与更新说明"
+            git commit -m "Release v3.1.0: 首次设备适配选择、R8 瘦身与更新说明"
             git push
           fi
 
-      - name: Publish GitHub Release v3.0.2
+      - name: Publish GitHub Release v3.1.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="v3.0.2"
+          TAG="v3.1.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "梦音-v3.0.2-arm64-v8a-release.apk" "梦音-v3.0.2-armeabi-v7a-release.apk" --clobber
-            gh release edit "$TAG" --title "梦音 MUYSIC v3.0.2" --notes-file "docs/更新说明-v3.0.2.md" --latest
+            gh release upload "$TAG" "梦音-v3.1.0-arm64-v8a-release.apk" "梦音-v3.1.0-armeabi-v7a-release.apk" --clobber
+            gh release edit "$TAG" --title "梦音 MUYSIC v3.1.0" --notes-file "docs/更新说明-v3.1.0.md" --latest
           else
             gh release create "$TAG" \
-              --title "梦音 MUYSIC v3.0.2" \
-              --notes-file "docs/更新说明-v3.0.2.md" \
+              --title "梦音 MUYSIC v3.1.0" \
+              --notes-file "docs/更新说明-v3.1.0.md" \
               --latest \
-              "梦音-v3.0.2-arm64-v8a-release.apk" \
-              "梦音-v3.0.2-armeabi-v7a-release.apk"
+              "梦音-v3.1.0-arm64-v8a-release.apk" \
+              "梦音-v3.1.0-armeabi-v7a-release.apk"
           fi
