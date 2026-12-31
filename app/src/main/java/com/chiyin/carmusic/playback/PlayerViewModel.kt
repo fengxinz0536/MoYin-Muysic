@@ -16,6 +16,8 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.chiyin.carmusic.data.DeviceMode
+import com.chiyin.carmusic.data.DeviceModeState
 import com.chiyin.carmusic.data.LibraryRepository
 import com.chiyin.carmusic.data.DownloadFolder
 import com.chiyin.carmusic.data.DownloadedTrackMeta
@@ -125,6 +127,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _skinId = MutableStateFlow(SettingsRepository.SKIN_DARK)
     val skinId: StateFlow<String> = _skinId.asStateFlow()
+
+    private val _deviceModeState = MutableStateFlow(DeviceModeState())
+    val deviceModeState: StateFlow<DeviceModeState> = _deviceModeState.asStateFlow()
 
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList())
     val lyrics: StateFlow<List<LyricLine>> = _lyrics.asStateFlow()
@@ -242,6 +247,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             runCatching { settingsRepository.ensureDarkDefault() }
             settingsRepository.skinId.collect { _skinId.value = it }
+        }
+        viewModelScope.launch {
+            settingsRepository.deviceModeState.collect { _deviceModeState.value = it }
         }
         viewModelScope.launch {
             settingsRepository.floatingLyricsEnabled.collect { _floatingLyricsEnabled.value = it }
@@ -1684,6 +1692,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun trackSignature(track: Track): String =
         "${track.title.trim().lowercase()}|${track.artist.trim().lowercase()}|${track.durationMs / 1000L}"
+
+    fun setDeviceMode(mode: DeviceMode) {
+        _deviceModeState.value = DeviceModeState(loaded = true, selected = mode)
+        viewModelScope.launch {
+            runCatching { settingsRepository.setDeviceMode(mode) }
+        }
+    }
 
     fun setSkin(id: String) {
         viewModelScope.launch {

@@ -1,6 +1,7 @@
 package com.chiyin.carmusic
 
 import android.content.ComponentCallbacks2
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -38,6 +39,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chiyin.carmusic.data.ArtworkRepository
+import com.chiyin.carmusic.data.DeviceMode
+import com.chiyin.carmusic.data.recommendDeviceMode
 import com.chiyin.carmusic.playback.AppVisibility
 import com.chiyin.carmusic.playback.ExternalPlaybackRequest
 import com.chiyin.carmusic.playback.FloatingLyricsOverlay
@@ -47,6 +50,7 @@ import com.chiyin.carmusic.ui.FolderBrowserScreen
 import com.chiyin.carmusic.ui.LocalFolderBrowserScreen
 import com.chiyin.carmusic.ui.landscape.LandscapeApp
 import com.chiyin.carmusic.ui.portrait.PortraitApp
+import com.chiyin.carmusic.ui.setup.DeviceSetupScreen
 import com.chiyin.carmusic.ui.theme.MengYinTheme
 import com.chiyin.carmusic.ui.theme.mengYinBackground
 import com.chiyin.carmusic.ui.theme.Skin
@@ -106,8 +110,32 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
     val externalPlayRequest by ExternalPlaybackRequest.requests.collectAsStateWithLifecycle()
     var handledExternalPlayRequest by remember { mutableLongStateOf(0L) }
     val skin = remember(skinId) { Skin.fromId(skinId) }
+    val deviceModeState by viewModel.deviceModeState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val hostActivity = context as? ComponentActivity
+    val recommendedMode = remember { recommendDeviceMode(context) }
+    val freshInstall = remember {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            info.firstInstallTime == info.lastUpdateTime
+        }.getOrDefault(false)
+    }
+    val setupComplete = deviceModeState.loaded && deviceModeState.selected != null
+    LaunchedEffect(deviceModeState.loaded, deviceModeState.selected, freshInstall) {
+        if (deviceModeState.loaded && deviceModeState.selected == null && !freshInstall) {
+            // 旧版本升级用户不强制重新引导，按当前设备形态自动补选一次，可在设置中修改。
+            viewModel.setDeviceMode(recommendedMode)
+        }
+    }
+    LaunchedEffect(deviceModeState.selected) {
+        val mode = deviceModeState.selected ?: return@LaunchedEffect
+        hostActivity?.requestedOrientation = when (mode) {
+            DeviceMode.PHONE -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            DeviceMode.CAR -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            DeviceMode.TABLET -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
     var hasPermission by remember { mutableStateOf(hasAudioPermission(context)) }
     var browserOpen by rememberSaveable { mutableStateOf(false) }
     var browserTree by rememberSaveable { mutableStateOf<String?>(null) }
@@ -157,13 +185,13 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, setupComplete) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> AppVisibility.isAppVisible = true
                 Lifecycle.Event.ON_RESUME -> {
                     val nowGranted = hasAudioPermission(context)
-                    if (nowGranted && !hasPermission) viewModel.scheduleStartupScan()
+                    if (nowGranted && !hasPermission && setupComplete) viewModel.scheduleStartupScan()
                     hasPermission = nowGranted
                     val overlayGranted = FloatingLyricsOverlay.canDrawOverlays(context)
                     overlayPermissionGranted = overlayGranted
@@ -191,7 +219,8 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(setupComplete) {
+        if (!setupComplete) return@LaunchedEffect
         if (hasAudioPermission(context)) {
             viewModel.scheduleStartupScan()
         } else {
@@ -226,9 +255,8 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
     }
 
     val view = LocalView.current
-    val activity = LocalContext.current as? ComponentActivity
     SideEffect {
-        val window = activity?.window ?: return@SideEffect
+        val window = hostActivity?.window ?: return@SideEffect
         val controller = WindowCompat.getInsetsController(window, view)
         val light = skin == Skin.LIGHT
         controller.isAppearanceLightStatusBars = light
@@ -237,7 +265,20 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
 
     MengYinTheme(skin) {
         val pageColors = com.chiyin.carmusic.ui.theme.MengYinTheme.colors
+        val selectedMode = deviceModeState.selected
+        if (!deviceModeState.loaded || selectedMode == null) {
+            Box(Modifier.fillMaxSize().mengYinBackground(pageColors)) {
+                if (deviceModeState.loaded && selectedMode == null && freshInstall) {
+                    DeviceSetupScreen(
+                        recommended = recommendedMode,
+                        onConfirm = { viewModel.setDeviceMode(it) },
+                    )
+                }
+            }
+            return@MengYinTheme
+        }
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val useLandscape = selectedMode == DeviceMode.CAR || (selectedMode == DeviceMode.TABLET && isLandscape)
         Box(Modifier.fillMaxSize().mengYinBackground(pageColors)) {
             val openTree = browserTree
             if (localBrowserOpen) {
@@ -263,7 +304,7 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
                     onPickLocation = pickAnotherLocation,
                     modifier = Modifier.fillMaxSize().safeDrawingPadding(),
                 )
-            } else if (isLandscape) {
+            } else if (useLandscape) {
                 // 横屏自行处理安全区，让模糊封面背景延伸到状态栏与导航栏后面。
                 LandscapeApp(
                     viewModel = viewModel,
@@ -322,6 +363,7 @@ private fun MengYinRoot(viewModel: PlayerViewModel = viewModel()) {
                         onSelectPlaybackSpeed = { viewModel.setPlaybackSpeed(it) },
                         onSetSleepTimer = { viewModel.setSleepTimerMinutes(it) },
                         playbackTrigger = playbackTrigger,
+                        wideMode = selectedMode == DeviceMode.TABLET,
                     )
                 }
             }

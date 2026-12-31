@@ -35,8 +35,19 @@ class SettingsRepository(private val context: Context) {
     private val audioSurroundKey = intPreferencesKey("audio_surround")
     private val audioPreampKey = floatPreferencesKey("audio_preamp_db")
     private val audioLimiterKey = booleanPreferencesKey("audio_limiter_enabled")
+    private val deviceModeKey = stringPreferencesKey("device_mode")
+    private val deviceModeChosenKey = booleanPreferencesKey("device_mode_chosen")
 
     val skinId: Flow<String> = context.dataStore.data.map { it[skinKey] ?: SKIN_DARK }
+
+    /** 首次启动选择的设备模式；selected 为 null 表示尚未选择。 */
+    val deviceModeState: Flow<DeviceModeState> = context.dataStore.data.map { prefs ->
+        val mode = DeviceMode.fromId(prefs[deviceModeKey])
+        DeviceModeState(
+            loaded = true,
+            selected = mode.takeIf { prefs[deviceModeChosenKey] == true },
+        )
+    }
 
     /** 首次运行新版本时把默认外观切到暗色（此后用户手动切换浅色仍会被记住）。 */
     suspend fun ensureDarkDefault() {
@@ -91,6 +102,13 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSkin(id: String) {
         context.dataStore.edit { it[skinKey] = id }
+    }
+
+    suspend fun setDeviceMode(mode: DeviceMode) {
+        context.dataStore.edit {
+            it[deviceModeKey] = mode.id
+            it[deviceModeChosenKey] = true
+        }
     }
 
     suspend fun addMusicFolder(uri: String) {

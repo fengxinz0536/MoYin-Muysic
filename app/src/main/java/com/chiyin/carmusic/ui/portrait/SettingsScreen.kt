@@ -55,7 +55,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import com.chiyin.carmusic.BuildConfig
+import com.chiyin.carmusic.data.DeviceMode
 import com.chiyin.carmusic.R
 import com.chiyin.carmusic.playback.AudioSettings
 import com.chiyin.carmusic.playback.FolderSummary
@@ -98,6 +101,9 @@ fun SettingsPortraitScreen(
 ) {
     val audioSettings by viewModel.audioSettings.collectAsStateWithLifecycle()
     val musicSources by viewModel.musicSources.collectAsStateWithLifecycle(initialValue = emptyList())
+    val deviceModeState by viewModel.deviceModeState.collectAsStateWithLifecycle()
+    val currentDeviceMode = deviceModeState.selected ?: DeviceMode.CAR
+    var pendingDeviceMode by remember { mutableStateOf<DeviceMode?>(null) }
     var showAudioEffects by rememberSaveable { mutableStateOf(false) }
     var showMusicSources by rememberSaveable { mutableStateOf(false) }
     if (showMusicSources) {
@@ -241,11 +247,17 @@ fun SettingsPortraitScreen(
                                 .padding(top = 10.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp),
                         ) {
-                            CarSection(
-                                floatingLyricsEnabled = floatingLyricsEnabled,
-                                overlayPermissionGranted = overlayPermissionGranted,
-                                onToggleFloatingLyrics = onToggleFloatingLyrics,
+                            DeviceModeSection(
+                                current = currentDeviceMode,
+                                onRequestChange = { pendingDeviceMode = it },
                             )
+                            if (currentDeviceMode == DeviceMode.CAR) {
+                                CarSection(
+                                    floatingLyricsEnabled = floatingLyricsEnabled,
+                                    overlayPermissionGranted = overlayPermissionGranted,
+                                    onToggleFloatingLyrics = onToggleFloatingLyrics,
+                                )
+                            }
                             AudioEngineSection(
                                 audioSettings = audioSettings,
                                 onOpen = { showAudioEffects = true },
@@ -285,11 +297,17 @@ fun SettingsPortraitScreen(
                         onSelectPlaybackSpeed = onSelectPlaybackSpeed,
                         onSetSleepTimer = onSetSleepTimer,
                     )
-                    CarSection(
-                        floatingLyricsEnabled = floatingLyricsEnabled,
-                        overlayPermissionGranted = overlayPermissionGranted,
-                        onToggleFloatingLyrics = onToggleFloatingLyrics,
+                    DeviceModeSection(
+                        current = currentDeviceMode,
+                        onRequestChange = { pendingDeviceMode = it },
                     )
+                    if (currentDeviceMode == DeviceMode.CAR) {
+                        CarSection(
+                            floatingLyricsEnabled = floatingLyricsEnabled,
+                            overlayPermissionGranted = overlayPermissionGranted,
+                            onToggleFloatingLyrics = onToggleFloatingLyrics,
+                        )
+                    }
                     AudioEngineSection(
                         audioSettings = audioSettings,
                         onOpen = { showAudioEffects = true },
@@ -297,6 +315,58 @@ fun SettingsPortraitScreen(
                     AboutSection()
                 }
             }
+        }
+    }
+    pendingDeviceMode?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeviceMode = null },
+            title = { Text("切换到${target.label}", color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = when (target) {
+                        DeviceMode.PHONE -> "将固定竖屏并使用底部四栏布局；正在播放的音乐不会中断。"
+                        DeviceMode.TABLET -> "横竖屏跟随系统旋转：横屏双栏播放，竖屏使用侧边导航；正在播放的音乐不会中断。"
+                        DeviceMode.CAR -> "将固定横屏并显示车机专属设置；正在播放的音乐不会中断。"
+                    },
+                    color = colors.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.setDeviceMode(target)
+                    pendingDeviceMode = null
+                }) { Text("确认切换", color = colors.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeviceMode = null }) {
+                    Text("取消", color = colors.textSecondary)
+                }
+            },
+            containerColor = colors.surface,
+        )
+    }
+}
+
+@Composable
+private fun DeviceModeSection(
+    current: DeviceMode,
+    onRequestChange: (DeviceMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SettingsSection(title = "设备模式", modifier = modifier, trailing = "影响布局与屏幕方向") {
+        DeviceMode.entries.forEachIndexed { index, mode ->
+            if (index > 0) RowDivider()
+            SettingsRow(
+                title = mode.label,
+                subtitle = when (mode) {
+                    DeviceMode.PHONE -> "固定竖屏 · 底部四栏，适合手机日常使用"
+                    DeviceMode.TABLET -> "横竖自适应 · 横屏双栏、竖屏侧边导航"
+                    DeviceMode.CAR -> "固定横屏 · 车机专注布局与车机专属功能"
+                },
+                trailing = if (mode == current) "当前" else null,
+                trailingAccent = mode == current,
+                onClick = if (mode == current) null else ({ onRequestChange(mode) }),
+            )
         }
     }
 }

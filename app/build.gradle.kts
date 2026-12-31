@@ -23,8 +23,8 @@ android {
         applicationId = "com.chiyin.carmusic"
         minSdk = 21
         targetSdk = 35
-        versionCode = 302
-        versionName = "3.0.2"
+        versionCode = 310
+        versionName = "3.1.0"
     }
 
     signingConfigs {
@@ -49,7 +49,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")
             }

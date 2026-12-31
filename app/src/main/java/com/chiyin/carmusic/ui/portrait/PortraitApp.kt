@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -95,6 +96,7 @@ fun PortraitApp(
     onSelectPlaybackSpeed: (Float) -> Unit = {},
     onSetSleepTimer: (Int) -> Unit = {},
     playbackTrigger: Int = 0,
+    wideMode: Boolean = false,
 ) {
     val colors = MengYinTheme.colors
     var tab by rememberSaveable { mutableIntStateOf(PortraitTab.PLAYBACK.ordinal) }
@@ -103,92 +105,92 @@ fun PortraitApp(
         if (playbackTrigger > 0) tab = PortraitTab.PLAYBACK.ordinal
     }
 
-    Column(Modifier.fillMaxSize().mengYinBackground(colors)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (PortraitTab.entries[tab]) {
-                PortraitTab.PLAYBACK -> NowPlayingPortrait(
-                    viewModel = viewModel,
-                    state = state,
-                    lyrics = lyrics,
-                    lyricsLoading = lyricsLoading,
-                    skin = skin,
-                    showLyricsStage = showLyricsStage,
-                    onToggleStage = { showLyricsStage = !showLyricsStage },
-                    onOpenLibrary = { tab = PortraitTab.SONGS.ordinal },
-                )
+    val screenContent: @Composable () -> Unit = {
+        when (PortraitTab.entries[tab]) {
+            PortraitTab.PLAYBACK -> NowPlayingPortrait(
+                viewModel = viewModel,
+                state = state,
+                lyrics = lyrics,
+                lyricsLoading = lyricsLoading,
+                skin = skin,
+                showLyricsStage = showLyricsStage,
+                onToggleStage = { showLyricsStage = !showLyricsStage },
+                onOpenLibrary = { tab = PortraitTab.SONGS.ordinal },
+            )
 
-                PortraitTab.SONGS -> SongsPortraitScreen(
-                    tracks = tracks,
-                    state = state,
-                    isScanning = isScanning,
-                    hasPermission = hasPermission,
-                    onRequestPermission = onRequestPermission,
-                    onPlayAll = { queue ->
-                        viewModel.playQueue(queue, 0)
-                        tab = PortraitTab.PLAYBACK.ordinal
-                    },
-                    onPlayTrack = { track, queue ->
-                        viewModel.playTrack(track, queue)
-                        tab = PortraitTab.PLAYBACK.ordinal
-                    },
-                    onRescan = { viewModel.scanLibrary() },
-                    filterKey = libraryFilter,
-                    onFilterChange = onFilterChange,
-                    folderSummary = folderSummary,
-                    folderCollections = folderCollections,
-                    folderNotice = folderNotice,
-                    onPickFolder = onPickFolder,
-                    onDismissFolderNotice = onDismissFolderNotice,
-                    onRemoveTrack = { viewModel.removeTrackFromLibrary(it) },
-                    onCloseSource = { viewModel.closeLibrarySource(it) },
-                    onAddToQueue = { viewModel.addToQueue(it) },
-                )
+            PortraitTab.SONGS -> SongsPortraitScreen(
+                tracks = tracks,
+                state = state,
+                isScanning = isScanning,
+                hasPermission = hasPermission,
+                onRequestPermission = onRequestPermission,
+                onPlayAll = { queue ->
+                    viewModel.playQueue(queue, 0)
+                    tab = PortraitTab.PLAYBACK.ordinal
+                },
+                onPlayTrack = { track, queue ->
+                    viewModel.playTrack(track, queue)
+                    tab = PortraitTab.PLAYBACK.ordinal
+                },
+                onRescan = { viewModel.scanLibrary() },
+                filterKey = libraryFilter,
+                onFilterChange = onFilterChange,
+                folderSummary = folderSummary,
+                folderCollections = folderCollections,
+                folderNotice = folderNotice,
+                onPickFolder = onPickFolder,
+                onDismissFolderNotice = onDismissFolderNotice,
+                onRemoveTrack = { viewModel.removeTrackFromLibrary(it) },
+                onCloseSource = { viewModel.closeLibrarySource(it) },
+                onAddToQueue = { viewModel.addToQueue(it) },
+            )
 
-                PortraitTab.ALBUMS -> AlbumsPortraitScreen(
-                    tracks = tracks,
-                    state = state,
-                    onPlayAlbum = {
-                        viewModel.playQueue(it, 0)
-                        tab = PortraitTab.PLAYBACK.ordinal
-                    },
-                )
+            PortraitTab.ALBUMS -> AlbumsPortraitScreen(
+                tracks = tracks,
+                state = state,
+                onPlayAlbum = {
+                    viewModel.playQueue(it, 0)
+                    tab = PortraitTab.PLAYBACK.ordinal
+                },
+            )
 
-                PortraitTab.SEARCH -> SearchPortraitScreen(
-                    tracks = tracks,
-                    state = state,
-                    viewModel = viewModel,
-                    onPlayTrack = {
-                        viewModel.playTrack(it, tracks)
-                        tab = PortraitTab.PLAYBACK.ordinal
-                    },
-                    onPlayOnlinePlayed = { tab = PortraitTab.PLAYBACK.ordinal },
-                )
+            PortraitTab.SEARCH -> SearchPortraitScreen(
+                tracks = tracks,
+                state = state,
+                viewModel = viewModel,
+                onPlayTrack = {
+                    viewModel.playTrack(it, tracks)
+                    tab = PortraitTab.PLAYBACK.ordinal
+                },
+                onPlayOnlinePlayed = { tab = PortraitTab.PLAYBACK.ordinal },
+            )
 
-                PortraitTab.SETTINGS -> SettingsPortraitScreen(
-                    viewModel = viewModel,
-                    skin = skin,
-                    trackCount = tracks.size,
-                    isScanning = isScanning,
-                    hasPermission = hasPermission,
-                    onSelectSkin = { viewModel.setSkin(it.id) },
-                    onRescan = { viewModel.scanLibrary() },
-                    onRequestPermission = onRequestPermission,
-                    folderSummary = folderSummary,
-                    folderNotice = folderNotice,
-                    onPickFolder = onPickFolder,
-                    onDismissFolderNotice = onDismissFolderNotice,
-                    onClearFolders = onClearFolders,
-                    floatingLyricsEnabled = floatingLyricsEnabled,
-                    overlayPermissionGranted = overlayPermissionGranted,
-                    onToggleFloatingLyrics = onToggleFloatingLyrics,
-                    playbackSpeed = playbackSpeed,
-                    sleepTimerEndMs = sleepTimerEndMs,
-                    sleepTimerMinutes = sleepTimerMinutes,
-                    onSelectPlaybackSpeed = onSelectPlaybackSpeed,
-                    onSetSleepTimer = onSetSleepTimer,
-                )
-            }
+            PortraitTab.SETTINGS -> SettingsPortraitScreen(
+                viewModel = viewModel,
+                skin = skin,
+                trackCount = tracks.size,
+                isScanning = isScanning,
+                hasPermission = hasPermission,
+                onSelectSkin = { viewModel.setSkin(it.id) },
+                onRescan = { viewModel.scanLibrary() },
+                onRequestPermission = onRequestPermission,
+                folderSummary = folderSummary,
+                folderNotice = folderNotice,
+                onPickFolder = onPickFolder,
+                onDismissFolderNotice = onDismissFolderNotice,
+                onClearFolders = onClearFolders,
+                floatingLyricsEnabled = floatingLyricsEnabled,
+                overlayPermissionGranted = overlayPermissionGranted,
+                onToggleFloatingLyrics = onToggleFloatingLyrics,
+                playbackSpeed = playbackSpeed,
+                sleepTimerEndMs = sleepTimerEndMs,
+                sleepTimerMinutes = sleepTimerMinutes,
+                onSelectPlaybackSpeed = onSelectPlaybackSpeed,
+                onSetSleepTimer = onSetSleepTimer,
+            )
         }
+    }
+    val miniPlayer: @Composable () -> Unit = {
         if (state.current != null && PortraitTab.entries[tab] != PortraitTab.PLAYBACK) {
             MiniPlayerBar(
                 state = state,
@@ -197,10 +199,28 @@ fun PortraitApp(
                 onNext = { viewModel.next() },
             )
         }
-        PortraitBottomNav(
-            selected = PortraitTab.entries[tab],
-            onSelect = { tab = it.ordinal },
-        )
+    }
+    if (wideMode) {
+        Row(Modifier.fillMaxSize().mengYinBackground(colors)) {
+            PortraitSideNav(
+                selected = PortraitTab.entries[tab],
+                onSelect = { tab = it.ordinal },
+                modifier = Modifier.fillMaxHeight(),
+            )
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) { screenContent() }
+                miniPlayer()
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().mengYinBackground(colors)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) { screenContent() }
+            miniPlayer()
+            PortraitBottomNav(
+                selected = PortraitTab.entries[tab],
+                onSelect = { tab = it.ordinal },
+            )
+        }
     }
 }
 
@@ -482,6 +502,63 @@ private fun NowPlayingPortrait(
                 iconSize = 22.dp,
             )
         }
+    }
+}
+
+@Composable
+private fun PortraitSideNav(
+    selected: PortraitTab,
+    onSelect: (PortraitTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MengYinTheme.colors
+    Row(modifier) {
+        Column(
+            modifier = Modifier
+                .width(96.dp)
+                .fillMaxHeight()
+                .background(colors.surface)
+                .padding(top = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "梦音",
+                color = colors.accent,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            PortraitTab.entries.forEach { tab ->
+                val active = tab == selected
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                        .background(if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { onSelect(tab) }
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        painter = painterResource(tab.icon),
+                        contentDescription = tab.label,
+                        tint = if (active) colors.accent else colors.textTertiary,
+                        modifier = Modifier.size(25.dp),
+                    )
+                    Text(
+                        text = tab.label,
+                        color = if (active) colors.accent else colors.textTertiary,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(colors.divider))
     }
 }
 
